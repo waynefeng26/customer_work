@@ -1,0 +1,73 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: customer-bom-server
+  datasource:
+    url: jdbc:mysql://${BOM_MYSQL_HOST:127.0.0.1}:${BOM_MYSQL_PORT:3306}/${BOM_MYSQL_DB:customer_bom}?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    username: ${BOM_MYSQL_USER:root}
+    password: ${BOM_MYSQL_PASSWORD:root}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+
+# Sa-Token 配置：与 admin 共享同一 Redis 实例
+sa-token:
+  token-name: satoken
+  token-style: uuid
+  is-share: true
+  is-read-cookie: false
+  is-read-header: true
+  token-prefix: Bearer
+
+# MyBatis-Plus
+mybatis-plus:
+  mapper-locations: classpath*:mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+# BOM Agent 自定义配置
+bom:
+  # 现有 SpringBoot BOM 匹配服务地址
+  service-url: ${BOM_SERVICE_URL:http://127.0.0.1:8080}
+  service-timeout-seconds: 60
+  # 业务参数
+  dept-prefixes:
+    "1": "10"
+    "2": "20"
+  customer-supply-prefixes:
+    - "1030"
+    - "2030"
+  key-material-ranks:
+    - "A"
+    - "B"
+    - "CCRTL"
+  per-job-llm-limit: 3
+  worker-poll-interval-ms: 5000
+  step-timeout-minutes: 10
+  llm-batch-timeout-minutes: 3
+
+# Actuator
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: customer-bom-server

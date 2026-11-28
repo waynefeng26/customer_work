@@ -1,0 +1,4 @@
+logging:
+  level:
+    com.richard.fyoung.bom: DEBUG
+    org.mybatis: DEBUG
