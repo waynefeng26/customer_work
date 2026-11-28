@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BOM转换实现说明</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0;
+    --soft: #f6f8fa; --accent: #0969da; --note-bg: #ddf4ff; --note-line: #54aeff;
+    --why-bg: #fff8c5; --why-line: #d4a72c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 15px/1.75 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  main { max-width: 1200px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 30px 0 8px; }
+  h4 { font-size: 15px; margin: 24px 0 8px; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .lead { background: var(--soft); border-left: 4px solid var(--accent); padding: 12px 16px; margin: 20px 0; }
+  .say { background: var(--note-bg); border-left: 4px solid var(--note-line); padding: 8px 14px; margin: 10px 0; font-size: 14px; }
+  .why { background: var(--why-bg); border-left: 4px solid var(--why-line); padding: 8px 14px; margin: 10px 0; font-size: 14px; }
+  .why::before { content: "这样做的原因："; font-weight: 600; }
+  .diagram { border: 1px solid var(--line); border-radius: 8px; padding: 16px; overflow-x: auto; background: #fff; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); white-space: nowrap; }
+  td.k { white-space: nowrap; font-family: Menlo, Consolas, monospace; font-size: 12.5px; }
+  .tableWrap { overflow-x: auto; }
+  code { font-family: Menlo, Consolas, monospace; font-size: 12.5px; background: var(--soft); padding: 1px 4px; border-radius: 4px; }
+  ul, ol { padding-left: 22px; }
+  li { margin-bottom: 4px; }
+  .hl { background: #dafbe1; }
+  .gray { color: var(--muted); }
+  details { border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; margin: 12px 0; }
+  details summary { cursor: pointer; font-weight: 600; }
+  .tbd { color: #9a6700; }
+
+
+
+
+
+
+
+
+  /* 手写图 */
+  .svgDiagram { padding: 12px; }
+  .svgDiagram svg { display: block; height: auto; }
+  .ov, .ar { padding: 18px; }
+  .ov b, .ar b { display: block; font-size: 14px; }
+  .ov small, .ar small { display: block; font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-top: 2px; }
+  .ovPhase { border-radius: 10px; padding: 12px 16px 16px; }
+  .ovPre { background: #f6f8fa; border: 1px solid var(--line); }
+  .ovPost { background: #f0f7ff; border: 1px solid #b6d9ff; }
+  .ovTitle { font-weight: 600; font-size: 13.5px; color: var(--muted); margin-bottom: 10px; }
+  .ovPost .ovTitle { color: #0969da; }
+  .ovPreBody { display: flex; align-items: center; gap: 14px; }
+  .ovLanes { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+  .ovLane { display: flex; align-items: center; gap: 10px; }
+  .ovBox { flex: 1; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
+  .ovUpload { flex: 0 0 230px; border-color: #0969da; border-width: 1.5px; padding: 16px 14px; text-align: center; }
+  .ovArrow { color: #8c959f; font-size: 18px; flex: none; }
+  .ovBig { font-size: 26px; }
+  .ovDown { text-align: center; color: #8c959f; font-size: 20px; line-height: 1.5; }
+  .ovSteps { display: flex; align-items: stretch; gap: 8px; }
+  .ovSteps .ovArrow { align-self: center; }
+  .ovStep { flex: 1; background: #fff; border: 1px solid #b6d9ff; border-radius: 8px; padding: 10px 12px; }
+  .ovNum { display: inline-block; color: #0969da; font-size: 20px; line-height: 1; margin-bottom: 4px; }
+  .ovResult { margin: 0 auto; width: 260px; text-align: center; background: #0969da; color: #fff; font-weight: 600; border-radius: 8px; padding: 11px; }
+  .ar { display: grid; grid-template-columns: 1fr 250px; gap: 14px; }
+  .arBand { display: flex; border-radius: 10px; overflow: hidden; border: 1px solid; }
+  .arLabel { flex: 0 0 108px; display: flex; align-items: center; justify-content: center; text-align: center; color: #fff; font-weight: 600; font-size: 13.5px; line-height: 1.5; padding: 8px; }
+  .arCards { flex: 1; display: flex; gap: 10px; padding: 12px; }
+  .arMain { min-width: 0; }
+  .arCard { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
+  .arFe { border-color: #54aeff; background: #f0f7ff; } .arFe .arLabel { background: #0969da; }
+  .arBe { border-color: #c297ff; background: #fbf7ff; } .arBe .arLabel { background: #8250df; }
+  .arData { border-color: #4ac26b; background: #f0fff4; } .arData .arLabel { background: #1a7f37; }
+  .arLink { text-align: center; color: #8c959f; font-size: 18px; line-height: 1.7; }
+  .arLink span { font-size: 12.5px; }
+  .arExt { display: grid; grid-template-rows: auto 1fr 1fr 1fr; border: 1px dashed #d4a72c; border-radius: 10px; background: #fffdf2; padding: 10px 12px; }
+  .arExtTitle { font-weight: 600; font-size: 13.5px; color: #9a6700; text-align: center; }
+  .arExtRow { display: flex; align-items: center; gap: 8px; }
+  .arExtSap { grid-row: 3; } .arExtPlm { grid-row: 4; }
+  .arExtArrow { flex: 0 0 96px; text-align: center; color: #9a6700; font-size: 20px; line-height: 1.1; }
+  .arExtArrow small { font-size: 11.5px; color: #9a6700; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>BOM 转换：从客户 BOM 到公司早期 BOM</h1>
+<div class="meta">初稿 · 2026-10-09 · 功能入口：系统「客户BOM管理」</div>
+
+<h2>1. 产品概览</h2>
+<h3>1.1 背景</h3>
+<div class="lead">
+客户 BOM 里写的是客户料号和厂家型号，公司内部用的是公司料号。BOM 转换做的事情是：客户 BOM 按公司的「OEMBOM导入模版」整理好后上传，系统把每颗料对应到公司物料库里的料号，生成公司内部的<b>早期 BOM</b>。
+<br>能对上的系统自动填好公司料号，对不上的保留客户原始信息，标为“未匹配”，由人工处理。
+</div>
+
+<h3>1.2 要解决的问题</h3>
+<p>客户 BOM 和公司要的 BOM 主要差在四个地方：</p>
+<div class="tableWrap">
+<table>
+  <tr><th>差异</th><th>客户 BOM 的样子</th><th>公司要的样子</th></tr>
+  <tr><td>格式</td><td>客户原始 BOM 格式各不相同，博世等客户导出的甚至是 txt</td><td>统一按「OEMBOM导入模版」的列填写</td></tr>
+  <tr><td>行的组织方式</td><td>同一颗料按位号拆成好几行；或者一行里填了好几个厂家的型号</td><td>相同的料合并成一行，每个厂家型号单独一行，分主料和替代料</td></tr>
+  <tr><td>料号</td><td>客户料号、厂家型号</td><td>公司料号</td></tr>
+  <tr><td>选料要求</td><td>客户有认可的厂家清单（AVL），A、B、CCRTL 等级的料要求厂家一致</td><td>还要符合公司自己的要求：物料状态、部门料号段、不要客供料等</td></tr>
+</table>
+</div>
+<p class="gray">名词：<b>位号</b>是器件在电路板上的位置编号，如 R1、C10；<b>MPN</b> 是厂家型号（制造商料号）；<b>AVL</b> 是客户认可的厂家和型号清单。</p>
+
+<h2>2. 流程图</h2>
+<h3>2.1 整体流程</h3>
+<p>分两段。上传前，客户 BOM 要先变成「OEMBOM导入模版」格式，系统不识别客户自己的表格。上传后，系统分五步把导入模版转成早期 BOM。</p>
+<!--DIAG:overview-->
+<div class="diagram ov">
+  <div class="ovPhase ovPre">
+    <div class="ovTitle">上传前：准备导入文件</div>
+    <div class="ovPreBody">
+      <div class="ovLanes">
+        <div class="ovLane">
+          <div class="ovBox"><b>下载「OEMBOM导入模版」</b><small>30 列，带填写说明</small></div>
+          <span class="ovArrow">→</span>
+          <div class="ovBox"><b>客户按模版填写</b><small>列标题不能改</small></div>
+        </div>
+        <div class="ovLane">
+          <div class="ovBox"><b>博世 / Nortek 原始文件</b><small>txt 或 Excel，共三种格式</small></div>
+          <span class="ovArrow">→</span>
+          <div class="ovBox"><b>预转换成导入模版</b><small>「bom客户项目文件转换」页面</small></div>
+        </div>
+      </div>
+      <span class="ovArrow ovBig">→</span>
+      <div class="ovBox ovUpload"><b>上传导入模版</b><small>选客户、项目和筛选条件</small></div>
+    </div>
+  </div>
+  <div class="ovDown">↓</div>
+  <div class="ovPhase ovPost">
+    <div class="ovTitle">上传后：系统转换</div>
+    <div class="ovSteps"><div class="ovStep"><span class="ovNum">①</span><b>按列标题读取</b><small>把每一列对应到公司字段</small></div><span class="ovArrow">→</span><div class="ovStep"><span class="ovNum">②</span><b>合并、拆分</b><small>合并位号，拆分多厂家，算用量</small></div><span class="ovArrow">→</span><div class="ovStep"><span class="ovNum">③</span><b>找公司料号</b><small>三条途径一起查</small></div><span class="ovArrow">→</span><div class="ovStep"><span class="ovNum">④</span><b>筛选</b><small>按上传时选的条件过滤</small></div><span class="ovArrow">→</span><div class="ovStep"><span class="ovNum">⑤</span><b>定主料、替代料</b><small>对不上的保留，待人工处理</small></div></div>
+  </div>
+  <div class="ovDown">↓</div>
+  <div class="ovResult">公司早期 BOM</div>
+</div>
+<!--/DIAG:overview-->
+<div class="say">客户先按我们的模版把 BOM 填好，博世和 Nortek 的原始文件可以用预转换功能直接转。上传以后，系统把行理顺，去物料库找对应的公司料号，按上传时选的条件过滤，最后每个位号定一个主料。</div>
+
+<h3>2.2 一次提交的过程</h3>
+<p>业务员点一次“保存”，系统内部按下面的顺序执行。每条箭头第一行是做什么，下面是对应的接口或方法。</p>
+<!--DIAG:sequence-->
+<div class="diagram svgDiagram"><svg viewBox="0 0 1140 1576" width="100%" xmlns="http://www.w3.org/2000/svg" font-family='-apple-system,"PingFang SC","Microsoft YaHei",sans-serif'><defs><marker id="arr" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0 L9 4 L0 8 z" fill="#1f2328"/></marker></defs><rect x="6" y="140" width="1128" height="386" rx="8" fill="#f8f4ff"/><text x="22" y="161" font-size="12.5" font-weight="600" fill="#8250df">同步</text><rect x="6" y="540" width="1128" height="956" rx="8" fill="#f3fcf5"/><text x="22" y="561" font-size="12.5" font-weight="600" fill="#1a7f37">后台执行</text><line x1="105" y1="68" x2="105" y2="1568" stroke="#0969da" stroke-opacity="0.45" stroke-width="1.5"/><line x1="400" y1="68" x2="400" y2="1568" stroke="#8250df" stroke-opacity="0.45" stroke-width="1.5"/><line x1="665" y1="68" x2="665" y2="1568" stroke="#1a7f37" stroke-opacity="0.45" stroke-width="1.5"/><line x1="1025" y1="68" x2="1025" y2="1568" stroke="#bc4c00" stroke-opacity="0.45" stroke-width="1.5"/><rect x="8" y="82" width="210" height="52" rx="6" fill="#ffffff" stroke="#0969da" stroke-dasharray="4 3"/><text x="113" y="107" text-anchor="middle" font-size="13" fill="#1f2328">业务员选客户、项目和筛选条件</text><text x="113" y="125" text-anchor="middle" font-size="13" fill="#1f2328">先上传文件，拿到文件地址</text><text x="125" y="162" text-anchor="start" font-size="13.5" font-weight="600" fill="#1f2328">提交</text><text x="125" y="179" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">POST /bmcustomerbom/bmCustomerBom/add</text><text x="125" y="195" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">add() → saveAndImport()</text><line x1="105" y1="203" x2="398" y2="203" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><circle cx="105" cy="203" r="10" fill="#1f2328"/><text x="105" y="207" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">1</text><text x="420" y="239" text-anchor="start" font-size="13.5" font-weight="600" fill="#1f2328">读导入模版的列配置</text><text x="420" y="256" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">getTemplatePair()</text><line x1="400" y1="264" x2="1023" y2="264" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><circle cx="400" cy="264" r="10" fill="#1f2328"/><text x="400" y="268" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">2</text><path d="M400 294 h30 v43 h-24" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><text x="446" y="302" font-size="13.5" font-weight="600" fill="#1f2328">读文件、检查格式，不对直接报错</text><text x="446" y="319" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">readExcelFromUrl()</text><text x="446" y="335" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">validateExcelCustomerBom()</text><circle cx="400" cy="294" r="10" fill="#1f2328"/><text x="400" y="298" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">3</text><text x="420" y="373" text-anchor="start" font-size="13.5" font-weight="600" fill="#1f2328">记上传记录，状态“转换中”</text><text x="420" y="390" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">buildBmCustomerBom() → save()</text><line x1="400" y1="398" x2="1023" y2="398" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><circle cx="400" cy="398" r="10" fill="#1f2328"/><text x="400" y="402" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">4</text><text x="420" y="434" text-anchor="start" font-size="13.5" font-weight="600" fill="#1f2328">交给后台执行</text><text x="420" y="451" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">CompletableFuture.runAsync()</text><line x1="400" y1="459" x2="663" y2="459" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><circle cx="400" cy="459" r="10" fill="#1f2328"/><text x="400" y="463" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">5</text><text x="380" y="495" text-anchor="end" font-size="13.5" font-weight="600" fill="#1f2328">立即返回“添加成功”</text><line x1="400" y1="504" x2="107" y2="504" stroke="#1f2328" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#arr)"/><circle cx="400" cy="504" r="10" fill="#1f2328"/><text x="400" y="508" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">6</text><text x="685" y="588" text-anchor="start" font-size="13.5" font-weight="600" fill="#1f2328">加“转换中”标记</text><text x="685" y="605" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">redisUtil.set()</text><line x1="665" y1="613" x2="1023" y2="613" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><circle cx="665" cy="613" r="10" fill="#1f2328"/><text x="665" y="617" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">7</text><text x="685" y="649" text-anchor="start" font-size="13.5" font-weight="600" fill="#1f2328">清掉以前的转换结果</text><text x="685" y="666" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">deleteByCustomerBomId()</text><line x1="665" y1="674" x2="1023" y2="674" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><circle cx="665" cy="674" r="10" fill="#1f2328"/><text x="665" y="678" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">8</text><text x="685" y="710" text-anchor="start" font-size="13.5" font-weight="600" fill="#1f2328">再读一次列配置和文件</text><text x="685" y="727" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">getTemplatePair() / readExcelFromUrl()</text><line x1="665" y1="735" x2="1023" y2="735" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><circle cx="665" cy="735" r="10" fill="#1f2328"/><text x="665" y="739" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">9</text><path d="M665 765 h30 v27 h-24" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><text x="711" y="773" font-size="13.5" font-weight="600" fill="#1f2328">① 每行按列配置转成公司字段</text><text x="711" y="790" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">buildFromExcelContent()</text><circle cx="665" cy="765" r="10" fill="#1f2328"/><text x="665" y="769" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">10</text><path d="M665 822 h30 v59 h-24" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><text x="711" y="830" font-size="13.5" font-weight="600" fill="#1f2328">② 合并位号、拆分多厂家、算用量</text><text x="711" y="847" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">buildHetEarlyBom()</text><text x="711" y="863" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">splitByRow() / splitByColumn()</text><text x="711" y="879" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">splitTagToNumber()</text><circle cx="665" cy="822" r="10" fill="#1f2328"/><text x="665" y="826" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">11</text><text x="685" y="917" text-anchor="start" font-size="13.5" font-weight="600" fill="#1f2328">保存原始行和整理后的行</text><text x="685" y="934" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">saveBatch()</text><line x1="665" y1="942" x2="1023" y2="942" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><circle cx="665" cy="942" r="10" fill="#1f2328"/><text x="665" y="946" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">12</text><text x="685" y="978" text-anchor="start" font-size="13.5" font-weight="600" fill="#1f2328">③ 三条途径找公司料号</text><text x="685" y="995" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">matchHetMaterial()</text><text x="685" y="1011" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">batchConvertEarlyBomByMpnOrItemMapping()</text><line x1="665" y1="1019" x2="1023" y2="1019" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><circle cx="665" cy="1019" r="10" fill="#1f2328"/><text x="665" y="1023" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">13</text><path d="M665 1049 h30 v43 h-24" fill="none" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><text x="711" y="1057" font-size="13.5" font-weight="600" fill="#1f2328">④ 按上传时选的条件筛选、去重</text><text x="711" y="1074" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">filterEarlyBom() / dealBom()</text><text x="711" y="1090" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">handleRankMaterials()</text><circle cx="665" cy="1049" r="10" fill="#1f2328"/><text x="665" y="1053" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">14</text><text x="685" y="1128" text-anchor="start" font-size="13.5" font-weight="600" fill="#1f2328">删掉整理后的行，写入匹配结果</text><text x="685" y="1145" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">removeBatchByIds()</text><text x="685" y="1161" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">saveBatch(handleSameTagSameHetMaterial())</text><line x1="665" y1="1169" x2="1023" y2="1169" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><circle cx="665" cy="1169" r="10" fill="#1f2328"/><text x="665" y="1173" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">15</text><text x="685" y="1205" text-anchor="start" font-size="13.5" font-weight="600" fill="#1f2328">⑤ 未匹配的行填客户原始信息</text><text x="685" y="1222" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">updateByCustomerBomId()</text><line x1="665" y1="1230" x2="1023" y2="1230" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><circle cx="665" cy="1230" r="10" fill="#1f2328"/><text x="665" y="1234" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">16</text><text x="685" y="1266" text-anchor="start" font-size="13.5" font-weight="600" fill="#1f2328">⑤ 每个位号定主料、替代料</text><text x="685" y="1283" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">processMajorResort()</text><line x1="665" y1="1291" x2="1023" y2="1291" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><circle cx="665" cy="1291" r="10" fill="#1f2328"/><text x="665" y="1295" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">17</text><text x="685" y="1327" text-anchor="start" font-size="13.5" font-weight="600" fill="#1f2328">⑤ 同位号补齐物料名称</text><text x="685" y="1344" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">fillHetMaterialName()</text><line x1="665" y1="1352" x2="1023" y2="1352" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><circle cx="665" cy="1352" r="10" fill="#1f2328"/><text x="665" y="1356" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">18</text><text x="685" y="1388" text-anchor="start" font-size="13.5" font-weight="600" fill="#1f2328">状态改为“已完成”或“失败”</text><text x="685" y="1405" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">updateById()，在 finally 中执行</text><line x1="665" y1="1413" x2="1023" y2="1413" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><circle cx="665" cy="1413" r="10" fill="#1f2328"/><text x="665" y="1417" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">19</text><text x="685" y="1449" text-anchor="start" font-size="13.5" font-weight="600" fill="#1f2328">去掉“转换中”标记</text><text x="685" y="1466" text-anchor="start" font-size="12" font-family="Menlo,Consolas,monospace" fill="#0969da">redisUtil.del()</text><line x1="665" y1="1474" x2="1023" y2="1474" stroke="#1f2328" stroke-width="1.4" marker-end="url(#arr)"/><circle cx="665" cy="1474" r="10" fill="#1f2328"/><text x="665" y="1478" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">20</text><rect x="14" y="1508" width="181" height="52" rx="6" fill="#ffffff" stroke="#0969da" stroke-dasharray="4 3"/><text x="105" y="1533" text-anchor="middle" font-size="13" fill="#1f2328">列表上看到状态</text><text x="105" y="1551" text-anchor="middle" font-size="13" fill="#1f2328">进早期 BOM 页面查看结果</text><rect x="0" y="16" width="210" height="52" rx="8" fill="#ddf4ff" stroke="#0969da"/><text x="105" y="38" text-anchor="middle" font-size="14.5" font-weight="600" fill="#1f2328">上传页面</text><text x="105" y="56" text-anchor="middle" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#59636e">BmCustomerBomForm.vue</text><rect x="295" y="16" width="210" height="52" rx="8" fill="#fbefff" stroke="#8250df"/><text x="400" y="38" text-anchor="middle" font-size="14.5" font-weight="600" fill="#1f2328">接收请求</text><text x="400" y="56" text-anchor="middle" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#59636e">Controller / ServiceImpl</text><rect x="560" y="16" width="210" height="52" rx="8" fill="#dafbe1" stroke="#1a7f37"/><text x="665" y="38" text-anchor="middle" font-size="14.5" font-weight="600" fill="#1f2328">后台转换</text><text x="665" y="56" text-anchor="middle" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#59636e">toHetEarlyBom()</text><rect x="920" y="16" width="210" height="52" rx="8" fill="#fff1e5" stroke="#bc4c00"/><text x="1025" y="38" text-anchor="middle" font-size="14.5" font-weight="600" fill="#1f2328">数据库</text><text x="1025" y="56" text-anchor="middle" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#59636e">MySQL / Redis</text></svg></div>
+<!--/DIAG:sequence-->
+<div class="say">前 6 步是同步的，点保存很快就返回，文件格式有问题第 3 步就会报错。后面都在后台跑，①~⑤ 对应 3.2 的五步。跑完以后，记录从“未转换”页签移到“已转换”或“转换失败”页签。</div>
+<p class="gray">重新转换：页面上点“转换”，改完保存，走 <code>POST /bmcustomerbom/bmCustomerBom/edit</code> → <code>edit()</code>。先检查“转换中”标记，有就提示“正在转换中，请稍后再试”；没有就调 <code>reTransfer()</code>（<code>@Async</code> 后台执行），从第 7 步开始重跑。已转换的记录，页面上“转换”按钮不可点。</p>
+<details>
+<summary>图中每步读写的表</summary>
+<div class="tableWrap">
+<table>
+  <tr><th>图中步骤</th><th>表</th><th>补充</th></tr>
+  <tr><td>2、9 读列配置</td><td>bm_customer_template、bm_customer_template_datafield</td><td></td></tr>
+  <tr><td>4 上传记录</td><td>bm_customer_bom</td><td>transform_hrt_bom = 1</td></tr>
+  <tr><td>7、20 转换中标记</td><td>Redis，key 为 bom_transfer_记录ID</td><td>编辑时检测到就提示“正在转换中”</td></tr>
+  <tr><td>8 清旧结果</td><td>bm_customer_bom_list、bm_het_early_bom</td><td>按 customer_bom_id 删除</td></tr>
+  <tr><td>12 保存</td><td>bm_customer_bom_list、bm_het_early_bom</td><td></td></tr>
+  <tr><td>13 匹配</td><td>het_customer_info、bm_ctoh_item_mapping、bm_mpn_correspond、bm_bom_avl、bm_plm_item</td><td>每 1000 条一批，5 个线程并发执行 Mapper SQL convertEarlyBomByMpnOrItemMapping</td></tr>
+  <tr><td>14 筛选</td><td>bm_plm_item、bm_manufacturer_mapping</td><td>查客户专料标识、统一厂家名称</td></tr>
+  <tr><td>15~18 写结果、收尾</td><td>bm_het_early_bom</td><td></td></tr>
+  <tr><td>19 状态</td><td>bm_customer_bom</td><td>transform_hrt_bom：0 已完成 / 2 失败</td></tr>
+</table>
+</div>
+</details>
+
+<h2>3. 核心功能</h2>
+<h3>3.1 功能模块列表</h3>
+<p>和转换有关的功能一共 10 项，分三类。页面名称取自前端代码里的页面标题。</p>
+<div class="tableWrap">
+<table>
+  <tr><th>分类</th><th>功能</th><th>做什么</th><th>前端目录</th></tr>
+  <tr><td rowspan="3">转换主流程</td><td>下载导入模版</td><td>下载「OEMBOM导入模版」，里面带填写说明</td><td class="k" rowspan="2">views/bmcustomerbom</td></tr>
+  <tr><td>上传与转换</td><td>上传导入模版，选客户、项目和筛选条件，后台转成早期 BOM。未转换和转换失败的记录可以点“转换”重新转</td></tr>
+  <tr><td>早期 BOM 查看与维护</td><td>查看转换结果，可以编辑、增加替代料、推荐替代料、智能匹配、生成替代标识</td><td class="k">views/bom/bmhetearlybom</td></tr>
+  <tr><td>预转换</td><td>bom客户项目文件转换</td><td>博世两种、Nortek 一种原始文件，转成导入模版后下载</td><td class="k">views/bom/fileTransfer</td></tr>
+  <tr><td rowspan="6">基础数据维护</td><td>客户物料编码和HET物料编码映射</td><td>匹配途径 1 用。新增、修改、删除时同步到 SAP</td><td class="k">views/bom/CtohItemMapping<br>views/bom/BmCtohItemMapping</td></tr>
+  <tr><td>客户MPN差异</td><td>匹配途径 2 用，欧洲 MPN 对应亚洲 MPN</td><td class="k">views/bom/MpnCorrespond</td></tr>
+  <tr><td>客户bomAVL</td><td>匹配途径 3 用，客户认可的制造商和 MPN</td><td class="k">views/bom/bomAvl</td></tr>
+  <tr><td>制造商名称映射</td><td>筛选时把客户写的制造商名称换成公司内部简称</td><td class="k">views/bom/ManufacturerMapping</td></tr>
+  <tr><td>HET PLM物料信息</td><td>公司物料库，三条途径最后都查它。数据从 RabbitMQ 队列 <code>plm_item</code> 接收</td><td class="k">views/bom/PlmItem</td></tr>
+  <tr><td>客户BOM模板管理</td><td>导入模版的列标题对应哪个公司字段。上传时固定用同一条</td><td class="k">views/bmcustomertemplate</td></tr>
+</table>
+</div>
+
+<h3>3.2 功能点详细说明</h3>
+
+<h4>3.2.1 ① 读取导入模版</h4>
+<p><b>上传的文件必须是「OEMBOM导入模版」格式。</b>系统不会自动识别客户自己的表格格式。模版在「客户BOM管理」列表页点“下载导入模板”获取，共 30 列：</p>
+<ul>
+  <li>客户物料编码、客户物料名称、描述/规格、封装、位号、数量、单位、物料等级、板别、强制匹配AML</li>
+  <li>制造商名称1 ~ 10、制造商物料编码1 ~ 10（成对填写，最多 10 组，第 1 组是主料，其余是替代料）</li>
+</ul>
+<p>模版里还带一个“说明”sheet，写了填写要求和匹配、合并、拆分、筛选规则。其中一条是“请勿改动模板的列标题文字，标题是系统识别列的依据”。</p>
+<p>系统读取时，按一份“列标题 → 公司字段”的配置取值（表 <code>bm_customer_template</code> 和 <code>bm_customer_template_datafield</code>）。上传页面不让用户选模板，前端固定传同一条配置的 ID。上传时还会按导入模版的列名做校验：单位必填，数量、位号格式要对，各列长度不能超。</p>
+<p>博世、Nortek 导出的原始文件不是这个格式，系统提供了预转换：在「bom客户项目文件转换」页面上传原始文件，转成导入模版后下载，再走上面的导入。目前支持三种：博世已合并位号、博世未合并位号、Nortek。其他客户的原始 BOM 需要人工整理成导入模版。</p>
+
+<h4>3.2.2 ② 合并位号、拆分、算用量</h4>
+<ul>
+  <li><b>合并位号</b>：同一颗料按位号分成好几行的，合并成一行，位号拼起来，如 “R1,R2,R3”。规则：
+    <ul>
+      <li>客户物料编码相同的行合并位号。制造商物料编码也相同的并成一行；制造商物料编码不同的各自保留一行。</li>
+      <li>没有客户物料编码时，描述/规格、封装、第 1 组制造商物料编码三项都相同才合并。</li>
+      <li>位号为空的行不合并。</li>
+    </ul>
+    上传时可选：不合并 / 合并 / 合并但物料等级不同的不合并，默认合并。</li>
+  <li><b>拆分</b>：一行填了多组制造商的，每组拆成单独一行，第 1 组为主料，其余为替代料。同一个单元格里换行写了多个制造商物料编码的，也按换行拆成多行。</li>
+  <li><b>算用量</b>：选“合并”时，用量按合并后的位号个数重算，位号按逗号切开计数，“C10-C15” 这种区间写法算 6 个；位号为空的保留文件里填的数量。选“合并但区分物料等级”时，用量是被合并各行数量的和。选“不合并”时，用文件里填的数量。</li>
+</ul>
+<div class="why">后面的匹配是一行一行做的。同一颗料合成一行，只用匹配一次；一行里的几个厂家型号拆开，才能各自去匹配。</div>
+
+<h4>3.2.3 ③ 找公司料号：三条途径，先找全</h4>
+<p>系统同时走三条途径，在公司物料库（表 <code>bm_plm_item</code>）里找对应的公司料号：</p>
+<div class="tableWrap">
+<table>
+  <tr><th>途径</th><th>依据</th><th>说明</th></tr>
+  <tr><td>1. 物料编码映射</td><td>客户料号</td><td>在「客户&amp;HET物料编码映射」里维护的“客户料号 → 公司料号”，查到直接用。这份映射可以同步到 SAP</td></tr>
+  <tr><td>2. 厂家型号</td><td>客户给的 MPN</td><td>拿客户填的制造商物料编码去物料库里查。在「客户MPN差异」里维护了欧洲 MPN 对应亚洲 MPN 的，先换成亚洲 MPN 再查；没维护的用原 MPN 查</td></tr>
+  <tr><td>3. 客户认可清单</td><td>客户料号 → AVL 里的型号</td><td>用客户编码 + 客户物料编码在 AVL 表里查到可用的 MPN，再拿这些 MPN 去物料库查</td></tr>
+</table>
+</div>
+<p>两个补充规则：</p>
+<ul>
+  <li>客户信息里有规则类型，映射和 AVL 每条也有规则类型。规则类型为“默认”的客户：有所属集团时，同集团所有客户名下的“默认”映射和 AVL 都能用；没有所属集团时，只用自己名下的“默认”记录。规则类型为“特殊”的客户：只用自己名下的“特殊”记录。</li>
+  <li>导入模版里“强制匹配AML”填“是”的行，只走第 3 条途径，并且物料库里的制造商要和 AVL 上的制造商一致才算匹配上。</li>
+  <li>AVL 给出的 MPN 在物料库里查不到时，这一条也会写进早期 BOM，带着 AVL 的 MPN 和制造商，公司料号为空。物料等级为 A、B、CCRTL 的行除外。</li>
+</ul>
+<div class="why">三条途径用的数据来源不一样：映射表要有人维护过，MPN 要客户填了，AVL 要客户给过。只要有一条有数据就能匹配上。这一步只管查，一颗料查出好几个公司料号很正常，留给下一步筛。</div>
+
+<h4>3.2.4 ④ 按要求筛选</h4>
+<p>找出来的公司料号先去重，再按下面的条件筛。去重和关键料厂家一致是固定规则，其余五条在上传页面选择：</p>
+<div class="tableWrap">
+<table>
+  <tr><th>条件</th><th>含义</th><th>默认</th></tr>
+  <tr><td>物料状态</td><td>只保留选中状态的料，可选研发、测试、试产、批量、部分失效、采购失效、完全失效、完全停产</td><td>试产、批量</td></tr>
+  <tr><td>部门</td><td>选汽车电子只保留 20 开头的料号，其他只保留 10 开头的</td><td>无默认，必选</td></tr>
+  <tr><td>去掉客供料</td><td>1030、2030 开头的料号去掉</td><td>是</td></tr>
+  <tr><td>去掉客户专料</td><td>物料库里 LOA 标识不是“否”的料去掉，标识为空按“否”算</td><td>是</td></tr>
+  <tr><td>AVL 品牌一致</td><td>通过客户 AVL 找到的料，要求物料库里的制造商名称和 AVL 上写的一致</td><td>否</td></tr>
+  <tr><td>关键料厂家一致</td><td>导入模版里物料等级为 A、B、CCRTL 的行，公司料的制造商必须和客户填的制造商名称一致；直接相同，或者经「制造商名称映射」换成内部简称后相同，都算一致</td><td>固定</td></tr>
+  <tr><td>去重</td><td>位号和制造商物料编码都相同的行里，同一个公司料号只留一条，优先保留来自客户 AVL 的</td><td>固定</td></tr>
+</table>
+</div>
+<div class="why">这几个条件跟着上传记录保存。未转换或转换失败的记录，点“转换”可以改条件后重新转。</div>
+
+<h4>3.2.5 ⑤ 定主料、替代料；对不上的保留</h4>
+<ul>
+  <li>同一个位号可能对上了好几个公司料号。位号相同的行为一组，每组选定一个<b>主料</b>（优先拆分时就是主料的那条），其余记为<b>替代料</b>。没有位号的行都记为主料。</li>
+  <li>没对上公司料号的行不丢掉，把客户原来的名称、描述、厂家、型号填进去，留在早期 BOM 里，标为“未匹配”，由人工补公司料号。</li>
+</ul>
+<div class="why">没匹配上的也留着，早期 BOM 才不会比客户 BOM 少料。客户原来填的信息都在，人工补料时不用再翻客户文件。</div>
+
+<h3>3.3 示例</h3>
+<p class="gray">以下数据为示意，用来说明转换前后的变化。</p>
+<p><b>上传的导入模版（只列出用到的列）</b></p>
+<div class="tableWrap">
+<table>
+  <tr><th>位号</th><th>客户物料编码</th><th>描述/规格</th><th>制造商名称1</th><th>制造商物料编码1</th><th>制造商名称2</th><th>制造商物料编码2</th><th>数量</th></tr>
+  <tr><td>R1</td><td>C-1001</td><td>10K 0603</td><td>Yageo</td><td>RC0603FR-0710KL</td><td></td><td></td><td>1</td></tr>
+  <tr><td>R2</td><td>C-1001</td><td>10K 0603</td><td>Yageo</td><td>RC0603FR-0710KL</td><td></td><td></td><td>1</td></tr>
+  <tr><td>C10-C15</td><td>C-2002</td><td>100nF 0603</td><td>Murata</td><td>GRM188R71H104K</td><td>Samsung</td><td>CL10B104KB8NNNC</td><td>6</td></tr>
+  <tr><td>U1</td><td>C-3003</td><td>MCU</td><td>ST</td><td>STM32F030F4P6</td><td></td><td></td><td>1</td></tr>
+</table>
+</div>
+<p><b>转换后的早期 BOM</b></p>
+<div class="tableWrap">
+<table>
+  <tr><th>位号</th><th>客户料号</th><th>用量</th><th>主/替</th><th>公司料号</th><th>状态</th><th>发生了什么</th></tr>
+  <tr><td>R1,R2</td><td>C-1001</td><td>2</td><td>主料</td><td>10xxxxxx</td><td>已匹配</td><td>两行合并；通过客户&amp;HET物料编码映射找到</td></tr>
+  <tr><td>C10-C15</td><td>C-2002</td><td>6</td><td>主料</td><td>10xxxxxx</td><td>已匹配</td><td>一行拆两行；Murata 型号找到，排第一为主料</td></tr>
+  <tr><td>C10-C15</td><td>C-2002</td><td>6</td><td>替代料</td><td>10xxxxxx</td><td>已匹配</td><td>Samsung 型号找到，为替代料</td></tr>
+  <tr class="hl"><td>U1</td><td>C-3003</td><td>1</td><td>主料</td><td class="gray">（空）</td><td>未匹配</td><td>物料库里没有对应的料，保留客户信息待人工补</td></tr>
+</table>
+</div>
+
+<h3>3.4 使用说明</h3>
+<ul>
+  <li><b>后台处理</b>：上传后页面马上返回，转换在后台进行。列表分“已转换 / 未转换 / 转换失败”三个页签，转换没跑完的记录在“未转换”里。</li>
+  <li><b>重新转换</b>：未转换和转换失败的记录可以点“转换”，改完保存后重新转，旧结果会被替换。正在转换的记录提交时会提示“正在转换中，请稍后再试”。已转换的记录，“转换”按钮不可点。</li>
+  <li><b>结果可维护</b>：转换完成后在「早期BOM」页面可以编辑，页面上还有增加替代料、推荐替代料、智能匹配、生成替代标识等操作。</li>
+  <li><b>数据可见范围</b>：admin 账号和 <code>bom_admin</code> 角色看全部，其他人只看自己上传的。</li>
+  <li><b>基础数据决定匹配率</b>：公司物料库、客户&amp;HET物料编码映射、客户MPN差异、客户 AVL、制造商名称映射维护得越全，自动对上的越多。</li>
+</ul>
+
+<h2>4. 系统实现</h2>
+<h3>4.1 系统架构图</h3>
+<p>前端 Vue3，后端 JeecgBoot（Spring Boot + MyBatis-Plus），BOM 转换的代码都在后端 <code>oembom</code> 模块里。</p>
+<!--DIAG:arch-->
+<div class="diagram ar">
+  <div class="arMain">
+    <div class="arBand arFe"><div class="arLabel">前端页面<br>Vue3</div><div class="arCards"><div class="arCard"><b>客户BOM管理</b><small>下载模版、上传、看状态</small></div><div class="arCard"><b>早期BOM</b><small>查看和维护转换结果</small></div><div class="arCard"><b>bom客户项目文件转换</b><small>博世、Nortek 预转换</small></div><div class="arCard"><b>基础数据维护</b><small>物料编码映射、MPN差异、AVL、制造商名称映射</small></div></div></div>
+    <div class="arLink">↓ <span>HTTP 接口</span></div>
+    <div class="arBand arBe"><div class="arLabel">后端<br>oembom 模块</div><div class="arCards"><div class="arCard"><b>接口层 Controller</b><small>接收上传、编辑、查询</small></div><div class="arCard"><b>转换流程 Service</b><small>读取 → 合并拆分 → 匹配 → 筛选 → 定主替料</small></div><div class="arCard"><b>匹配 SQL</b><small>Mapper XML，一条 SQL 查三条途径</small></div><div class="arCard"><b>预转换 Strategy</b><small>每种原始文件一个实现</small></div></div></div>
+    <div class="arLink">↓ <span>读写</span></div>
+    <div class="arBand arData"><div class="arLabel">数据与<br>中间件</div><div class="arCards"><div class="arCard"><b>MySQL</b><small>上传记录、早期BOM、基础数据、物料库</small></div><div class="arCard"><b>Redis</b><small>转换中标记</small></div><div class="arCard"><b>文件存储</b><small>上传的 BOM 文件</small></div></div></div>
+  </div>
+  <div class="arExt">
+    <div class="arExtTitle">外部系统</div>
+    <div class="arExtRow arExtSap">
+      <span class="arExtArrow">→<small>同步物料编码映射</small></span>
+      <div class="arCard"><b>SAP</b><small>接收物料编码映射</small></div>
+    </div>
+    <div class="arExtRow arExtPlm">
+      <span class="arExtArrow">←<small>RabbitMQ 队列<br>plm_item</small></span>
+      <div class="arCard"><b>物料数据来源</b><small>发送方不在本项目代码里</small></div>
+    </div>
+  </div>
+</div>
+<!--/DIAG:arch-->
+<div class="say">最上面是用到的几个页面，中间是后端的转换逻辑，下面是存数据的地方。右边两个外部系统：公司物料库的数据从队列 plm_item 接收，物料编码映射会同步给 SAP。</div>
+<div class="tableWrap">
+<table>
+  <tr><th>组成</th><th>在 BOM 转换里的作用</th><th>代码位置</th></tr>
+  <tr><td>接口层</td><td>接收上传和编辑，转换中的记录不让再改</td><td><code>BmCustomerBomController</code></td></tr>
+  <tr><td>转换流程</td><td>按顺序执行五步，后台线程运行</td><td><code>BmCustomerBomServiceImpl</code>、<code>BmHetEarlyBomServiceImpl</code></td></tr>
+  <tr><td>匹配 SQL</td><td>一条 SQL 同时查三条途径</td><td><code>BmHetEarlyBomMapper.xml</code></td></tr>
+  <tr><td>预转换</td><td>博世两种、Nortek 一种原始文件转成导入模版</td><td><code>strategy/</code> 下三个实现类</td></tr>
+  <tr><td>Redis</td><td>转换开始时加标记，结束时去掉</td><td>key：<code>bom_transfer_记录ID</code></td></tr>
+  <tr><td>物料库数据</td><td>监听 RabbitMQ 队列 <code>plm_item</code>，收到物料后按料号新增或更新。发送方不在本项目代码里。另有定时任务把加码申请表 <code>ac_add_code_apply</code> 里的物料合并进物料库</td><td><code>PlmItemInfoReceiver</code>、<code>SyncItemJob</code></td></tr>
+  <tr><td>SAP 同步</td><td>物料编码映射新增、修改、删除时同步到 SAP</td><td><code>BomSapService.syncItemMappingData()</code></td></tr>
+</table>
+</div>
+
+<h3>4.2 数据结构</h3>
+<p>转换用到 12 张表，图里画了有关联的 11 张，按颜色分四组。连线两头指着的就是关联字段，1 和 N 表示一对多，两头都是 N 表示按 MPN 多对多。</p>
+<!--DIAG:er-->
+<div class="diagram svgDiagram"><svg viewBox="0 0 1140 885" width="100%" xmlns="http://www.w3.org/2000/svg" font-family='-apple-system,"PingFang SC","Microsoft YaHei",sans-serif'><rect x="34" y="8" width="248" height="26" rx="13" fill="#8250df"/><text x="158.0" y="26" text-anchor="middle" font-size="13" font-weight="600" fill="#fff">读取配置</text><rect x="330" y="8" width="256" height="26" rx="13" fill="#0969da"/><text x="458.0" y="26" text-anchor="middle" font-size="13" font-weight="600" fill="#fff">一次上传产生</text><rect x="636" y="8" width="216" height="26" rx="13" fill="#bc4c00"/><text x="744.0" y="26" text-anchor="middle" font-size="13" font-weight="600" fill="#fff">主数据</text><rect x="896" y="8" width="236" height="26" rx="13" fill="#1a7f37"/><text x="1014.0" y="26" text-anchor="middle" font-size="13" font-weight="600" fill="#fff">匹配用的基础数据</text><path d="M300 192.5 H306.0 V192.5 H312" fill="none" stroke="#8250df" stroke-width="1.5" stroke-linejoin="round"/><path d="M618 127.5 H611.0 V108.5 H604" fill="none" stroke="#bc4c00" stroke-width="1.5" stroke-linejoin="round"/><path d="M618 647.5 H611.0 V765.5 H604" fill="none" stroke="#bc4c00" stroke-width="1.5" stroke-linejoin="round"/><path d="M870 127.5 H866.0 V87.5 H878" fill="none" stroke="#1a7f37" stroke-width="1.5" stroke-linejoin="round"/><path d="M870 127.5 H878.0 V257.5 H878" fill="none" stroke="#1a7f37" stroke-width="1.5" stroke-linejoin="round"/><path d="M870 127.5 H890.0 V447.5 H878" fill="none" stroke="#1a7f37" stroke-width="1.5" stroke-linejoin="round"/><path d="M870 647.5 H856.0 V299.5 H878" fill="none" stroke="#1a7f37" stroke-width="1.5" stroke-linejoin="round"/><path d="M870 689.5 H868.0 V489.5 H878" fill="none" stroke="#1a7f37" stroke-width="1.5" stroke-linejoin="round"/><path d="M870 689.5 H882.0 V688.5 H878" fill="none" stroke="#1a7f37" stroke-width="1.5" stroke-linejoin="round"/><path d="M16 192.5 H4 V347.5 H16" fill="none" stroke="#8250df" stroke-width="1.5" stroke-linejoin="round"/><path d="M312 94.5 H303 V597.5 H312 M303 458.5 H312" fill="none" stroke="#0969da" stroke-width="1.5" stroke-linejoin="round"/><path d="M604 437.5 H616 V618.5 H604" fill="none" stroke="#0969da" stroke-width="1.5" stroke-linejoin="round"/><rect x="34" y="151" width="248" height="99" rx="7" fill="#fff" stroke="#8250df" stroke-width="1.3"/><path d="M34 181 V158 a7 7 0 0 1 7 -7 H275 a7 7 0 0 1 7 7 V181 z" fill="#fbefff" stroke="#8250df" stroke-width="1.3"/><text x="44" y="171" font-size="12.5" font-weight="600" font-family="Menlo,Consolas,monospace" fill="#1f2328">bm_customer_template</text><text x="44" y="196.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">id</text><text x="272" y="196.5" text-anchor="end" font-size="11.5" fill="#59636e">列配置ID</text><line x1="35" y1="202" x2="281" y2="202" stroke="#eaeef2"/><text x="44" y="217.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">template_name</text><text x="272" y="217.5" text-anchor="end" font-size="11.5" fill="#59636e">名称</text><line x1="35" y1="223" x2="281" y2="223" stroke="#eaeef2"/><text x="44" y="238.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">head_row</text><text x="272" y="238.5" text-anchor="end" font-size="11.5" fill="#59636e">表头在第几行</text><rect x="34" y="306" width="248" height="99" rx="7" fill="#fff" stroke="#8250df" stroke-width="1.3"/><path d="M34 336 V313 a7 7 0 0 1 7 -7 H275 a7 7 0 0 1 7 7 V336 z" fill="#fbefff" stroke="#8250df" stroke-width="1.3"/><text x="44" y="326" font-size="12.5" font-weight="600" font-family="Menlo,Consolas,monospace" fill="#1f2328">bm_customer_template_datafield</text><text x="44" y="351.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">template_id</text><text x="272" y="351.5" text-anchor="end" font-size="11.5" fill="#59636e">列配置ID</text><line x1="35" y1="357" x2="281" y2="357" stroke="#eaeef2"/><text x="44" y="372.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">cust_field</text><text x="272" y="372.5" text-anchor="end" font-size="11.5" fill="#59636e">导入模版列标题</text><line x1="35" y1="378" x2="281" y2="378" stroke="#eaeef2"/><text x="44" y="393.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">hrt_field</text><text x="272" y="393.5" text-anchor="end" font-size="11.5" fill="#59636e">公司字段</text><rect x="330" y="46" width="256" height="309" rx="7" fill="#fff" stroke="#0969da" stroke-width="1.3"/><path d="M330 76 V53 a7 7 0 0 1 7 -7 H579 a7 7 0 0 1 7 7 V76 z" fill="#ddf4ff" stroke="#0969da" stroke-width="1.3"/><text x="340" y="66" font-size="12.5" font-weight="600" font-family="Menlo,Consolas,monospace" fill="#1f2328">bm_customer_bom</text><text x="340" y="91.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">id</text><text x="576" y="91.5" text-anchor="end" font-size="11.5" fill="#59636e">上传记录ID</text><line x1="331" y1="97" x2="585" y2="97" stroke="#eaeef2"/><text x="340" y="112.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">cust_id</text><text x="576" y="112.5" text-anchor="end" font-size="11.5" fill="#59636e">客户编码</text><line x1="331" y1="118" x2="585" y2="118" stroke="#eaeef2"/><text x="340" y="133.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">project_no</text><text x="576" y="133.5" text-anchor="end" font-size="11.5" fill="#59636e">项目编号</text><line x1="331" y1="139" x2="585" y2="139" stroke="#eaeef2"/><text x="340" y="154.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">import_no</text><text x="576" y="154.5" text-anchor="end" font-size="11.5" fill="#59636e">导入批次号</text><line x1="331" y1="160" x2="585" y2="160" stroke="#eaeef2"/><text x="340" y="175.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">import_file_path</text><text x="576" y="175.5" text-anchor="end" font-size="11.5" fill="#59636e">上传文件地址</text><line x1="331" y1="181" x2="585" y2="181" stroke="#eaeef2"/><text x="340" y="196.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">transform_template_id</text><text x="576" y="196.5" text-anchor="end" font-size="11.5" fill="#59636e">列配置ID</text><line x1="331" y1="202" x2="585" y2="202" stroke="#eaeef2"/><text x="340" y="217.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">transform_hrt_bom</text><text x="576" y="217.5" text-anchor="end" font-size="11.5" fill="#59636e">1转换中 0完成 2失败</text><line x1="331" y1="223" x2="585" y2="223" stroke="#eaeef2"/><text x="340" y="238.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">merge_tags</text><text x="576" y="238.5" text-anchor="end" font-size="11.5" fill="#59636e">是否合并位号</text><line x1="331" y1="244" x2="585" y2="244" stroke="#eaeef2"/><text x="340" y="259.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">dept</text><text x="576" y="259.5" text-anchor="end" font-size="11.5" fill="#59636e">部门</text><line x1="331" y1="265" x2="585" y2="265" stroke="#eaeef2"/><text x="340" y="280.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">material_status</text><text x="576" y="280.5" text-anchor="end" font-size="11.5" fill="#59636e">保留的物料状态</text><line x1="331" y1="286" x2="585" y2="286" stroke="#eaeef2"/><text x="340" y="301.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">is_customer_supply</text><text x="576" y="301.5" text-anchor="end" font-size="11.5" fill="#59636e">是否去掉客供料</text><line x1="331" y1="307" x2="585" y2="307" stroke="#eaeef2"/><text x="340" y="322.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">loa_identification</text><text x="576" y="322.5" text-anchor="end" font-size="11.5" fill="#59636e">是否去掉客户专料</text><line x1="331" y1="328" x2="585" y2="328" stroke="#eaeef2"/><text x="340" y="343.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">aml_match_brand</text><text x="576" y="343.5" text-anchor="end" font-size="11.5" fill="#59636e">AVL是否要求品牌一致</text><rect x="330" y="396" width="256" height="120" rx="7" fill="#fff" stroke="#0969da" stroke-width="1.3"/><path d="M330 426 V403 a7 7 0 0 1 7 -7 H579 a7 7 0 0 1 7 7 V426 z" fill="#ddf4ff" stroke="#0969da" stroke-width="1.3"/><text x="340" y="416" font-size="12.5" font-weight="600" font-family="Menlo,Consolas,monospace" fill="#1f2328">bm_customer_bom_list</text><text x="340" y="441.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">id</text><text x="576" y="441.5" text-anchor="end" font-size="11.5" fill="#59636e">行ID</text><line x1="331" y1="447" x2="585" y2="447" stroke="#eaeef2"/><text x="340" y="462.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">customer_bom_id</text><text x="576" y="462.5" text-anchor="end" font-size="11.5" fill="#59636e">上传记录ID</text><line x1="331" y1="468" x2="585" y2="468" stroke="#eaeef2"/><text x="340" y="483.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">customer_row</text><text x="576" y="483.5" text-anchor="end" font-size="11.5" fill="#59636e">文件原始行 JSON</text><line x1="331" y1="489" x2="585" y2="489" stroke="#eaeef2"/><text x="340" y="504.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">het_row</text><text x="576" y="504.5" text-anchor="end" font-size="11.5" fill="#59636e">转成公司字段后的行</text><rect x="330" y="556" width="256" height="309" rx="7" fill="#fff" stroke="#0969da" stroke-width="1.3"/><path d="M330 586 V563 a7 7 0 0 1 7 -7 H579 a7 7 0 0 1 7 7 V586 z" fill="#ddf4ff" stroke="#0969da" stroke-width="1.3"/><text x="340" y="576" font-size="12.5" font-weight="600" font-family="Menlo,Consolas,monospace" fill="#1f2328">bm_het_early_bom</text><text x="340" y="601.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">customer_bom_id</text><text x="576" y="601.5" text-anchor="end" font-size="11.5" fill="#59636e">上传记录ID</text><line x1="331" y1="607" x2="585" y2="607" stroke="#eaeef2"/><text x="340" y="622.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">customer_bom_row_id</text><text x="576" y="622.5" text-anchor="end" font-size="11.5" fill="#59636e">来自哪一行</text><line x1="331" y1="628" x2="585" y2="628" stroke="#eaeef2"/><text x="340" y="643.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">tag_num</text><text x="576" y="643.5" text-anchor="end" font-size="11.5" fill="#59636e">位号</text><line x1="331" y1="649" x2="585" y2="649" stroke="#eaeef2"/><text x="340" y="664.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">num</text><text x="576" y="664.5" text-anchor="end" font-size="11.5" fill="#59636e">用量</text><line x1="331" y1="670" x2="585" y2="670" stroke="#eaeef2"/><text x="340" y="685.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">cust_material_no</text><text x="576" y="685.5" text-anchor="end" font-size="11.5" fill="#59636e">客户物料编码</text><line x1="331" y1="691" x2="585" y2="691" stroke="#eaeef2"/><text x="340" y="706.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">mpn_a</text><text x="576" y="706.5" text-anchor="end" font-size="11.5" fill="#59636e">客户填的制造商物料编码</text><line x1="331" y1="712" x2="585" y2="712" stroke="#eaeef2"/><text x="340" y="727.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">material_rank</text><text x="576" y="727.5" text-anchor="end" font-size="11.5" fill="#59636e">物料等级</text><line x1="331" y1="733" x2="585" y2="733" stroke="#eaeef2"/><text x="340" y="748.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">match_aml</text><text x="576" y="748.5" text-anchor="end" font-size="11.5" fill="#59636e">强制匹配AML</text><line x1="331" y1="754" x2="585" y2="754" stroke="#eaeef2"/><text x="340" y="769.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">het_material_no</text><text x="576" y="769.5" text-anchor="end" font-size="11.5" fill="#59636e">匹配到的公司料号</text><line x1="331" y1="775" x2="585" y2="775" stroke="#eaeef2"/><text x="340" y="790.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">het_mpn</text><text x="576" y="790.5" text-anchor="end" font-size="11.5" fill="#59636e">公司物料的MPN</text><line x1="331" y1="796" x2="585" y2="796" stroke="#eaeef2"/><text x="340" y="811.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">major</text><text x="576" y="811.5" text-anchor="end" font-size="11.5" fill="#59636e">MAIN主料 ALT替代料</text><line x1="331" y1="817" x2="585" y2="817" stroke="#eaeef2"/><text x="340" y="832.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">status</text><text x="576" y="832.5" text-anchor="end" font-size="11.5" fill="#59636e">0未匹配 1已匹配</text><line x1="331" y1="838" x2="585" y2="838" stroke="#eaeef2"/><text x="340" y="853.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">remarks</text><text x="576" y="853.5" text-anchor="end" font-size="11.5" fill="#59636e">AML=来自客户AVL</text><rect x="636" y="86" width="216" height="99" rx="7" fill="#fff" stroke="#bc4c00" stroke-width="1.3"/><path d="M636 116 V93 a7 7 0 0 1 7 -7 H845 a7 7 0 0 1 7 7 V116 z" fill="#fff1e5" stroke="#bc4c00" stroke-width="1.3"/><text x="646" y="106" font-size="12.5" font-weight="600" font-family="Menlo,Consolas,monospace" fill="#1f2328">het_customer_info</text><text x="646" y="131.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">customer_code</text><text x="842" y="131.5" text-anchor="end" font-size="11.5" fill="#59636e">客户编码</text><line x1="637" y1="137" x2="851" y2="137" stroke="#eaeef2"/><text x="646" y="152.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">group_abbreviation</text><text x="842" y="152.5" text-anchor="end" font-size="11.5" fill="#59636e">所属集团</text><line x1="637" y1="158" x2="851" y2="158" stroke="#eaeef2"/><text x="646" y="173.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">rule_type</text><text x="842" y="173.5" text-anchor="end" font-size="11.5" fill="#59636e">default默认 special特殊</text><rect x="636" y="606" width="216" height="162" rx="7" fill="#fff" stroke="#bc4c00" stroke-width="1.3"/><path d="M636 636 V613 a7 7 0 0 1 7 -7 H845 a7 7 0 0 1 7 7 V636 z" fill="#fff1e5" stroke="#bc4c00" stroke-width="1.3"/><text x="646" y="626" font-size="12.5" font-weight="600" font-family="Menlo,Consolas,monospace" fill="#1f2328">bm_plm_item</text><text x="646" y="651.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">item_number</text><text x="842" y="651.5" text-anchor="end" font-size="11.5" fill="#59636e">公司料号</text><line x1="637" y1="657" x2="851" y2="657" stroke="#eaeef2"/><text x="646" y="672.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">item_name</text><text x="842" y="672.5" text-anchor="end" font-size="11.5" fill="#59636e">物料名称</text><line x1="637" y1="678" x2="851" y2="678" stroke="#eaeef2"/><text x="646" y="693.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">mpn</text><text x="842" y="693.5" text-anchor="end" font-size="11.5" fill="#59636e">制造商物料编码</text><line x1="637" y1="699" x2="851" y2="699" stroke="#eaeef2"/><text x="646" y="714.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">mfg_name</text><text x="842" y="714.5" text-anchor="end" font-size="11.5" fill="#59636e">制造商名称</text><line x1="637" y1="720" x2="851" y2="720" stroke="#eaeef2"/><text x="646" y="735.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">status</text><text x="842" y="735.5" text-anchor="end" font-size="11.5" fill="#59636e">物料状态</text><line x1="637" y1="741" x2="851" y2="741" stroke="#eaeef2"/><text x="646" y="756.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">loa_identification</text><text x="842" y="756.5" text-anchor="end" font-size="11.5" fill="#59636e">LOA标识</text><rect x="896" y="46" width="236" height="99" rx="7" fill="#fff" stroke="#1a7f37" stroke-width="1.3"/><path d="M896 76 V53 a7 7 0 0 1 7 -7 H1125 a7 7 0 0 1 7 7 V76 z" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.3"/><text x="906" y="66" font-size="12.5" font-weight="600" font-family="Menlo,Consolas,monospace" fill="#1f2328">bm_manufacturer_mapping</text><text x="906" y="91.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">customer_no</text><text x="1122" y="91.5" text-anchor="end" font-size="11.5" fill="#59636e">客户编码</text><line x1="897" y1="97" x2="1131" y2="97" stroke="#eaeef2"/><text x="906" y="112.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">manufacturer_name</text><text x="1122" y="112.5" text-anchor="end" font-size="11.5" fill="#59636e">客户写的名称</text><line x1="897" y1="118" x2="1131" y2="118" stroke="#eaeef2"/><text x="906" y="133.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">internal_name</text><text x="1122" y="133.5" text-anchor="end" font-size="11.5" fill="#59636e">公司内部简称</text><rect x="896" y="216" width="236" height="120" rx="7" fill="#fff" stroke="#1a7f37" stroke-width="1.3"/><path d="M896 246 V223 a7 7 0 0 1 7 -7 H1125 a7 7 0 0 1 7 7 V246 z" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.3"/><text x="906" y="236" font-size="12.5" font-weight="600" font-family="Menlo,Consolas,monospace" fill="#1f2328">bm_ctoh_item_mapping</text><text x="906" y="261.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">customer_id</text><text x="1122" y="261.5" text-anchor="end" font-size="11.5" fill="#59636e">客户编码</text><line x1="897" y1="267" x2="1131" y2="267" stroke="#eaeef2"/><text x="906" y="282.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">customer_item_number</text><text x="1122" y="282.5" text-anchor="end" font-size="11.5" fill="#59636e">客户料号</text><line x1="897" y1="288" x2="1131" y2="288" stroke="#eaeef2"/><text x="906" y="303.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">het_item_number</text><text x="1122" y="303.5" text-anchor="end" font-size="11.5" fill="#59636e">公司料号</text><line x1="897" y1="309" x2="1131" y2="309" stroke="#eaeef2"/><text x="906" y="324.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">rule_type</text><text x="1122" y="324.5" text-anchor="end" font-size="11.5" fill="#59636e">default默认 special特殊</text><rect x="896" y="406" width="236" height="141" rx="7" fill="#fff" stroke="#1a7f37" stroke-width="1.3"/><path d="M896 436 V413 a7 7 0 0 1 7 -7 H1125 a7 7 0 0 1 7 7 V436 z" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.3"/><text x="906" y="426" font-size="12.5" font-weight="600" font-family="Menlo,Consolas,monospace" fill="#1f2328">bm_bom_avl</text><text x="906" y="451.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">customer_no</text><text x="1122" y="451.5" text-anchor="end" font-size="11.5" fill="#59636e">客户编码</text><line x1="897" y1="457" x2="1131" y2="457" stroke="#eaeef2"/><text x="906" y="472.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">part_number</text><text x="1122" y="472.5" text-anchor="end" font-size="11.5" fill="#59636e">客户料号</text><line x1="897" y1="478" x2="1131" y2="478" stroke="#eaeef2"/><text x="906" y="493.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">mpn</text><text x="1122" y="493.5" text-anchor="end" font-size="11.5" fill="#59636e">客户认可的MPN</text><line x1="897" y1="499" x2="1131" y2="499" stroke="#eaeef2"/><text x="906" y="514.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">manufacturer_name</text><text x="1122" y="514.5" text-anchor="end" font-size="11.5" fill="#59636e">客户认可的制造商</text><line x1="897" y1="520" x2="1131" y2="520" stroke="#eaeef2"/><text x="906" y="535.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">rule_type</text><text x="1122" y="535.5" text-anchor="end" font-size="11.5" fill="#59636e">default默认 special特殊</text><rect x="896" y="626" width="236" height="78" rx="7" fill="#fff" stroke="#1a7f37" stroke-width="1.3"/><path d="M896 656 V633 a7 7 0 0 1 7 -7 H1125 a7 7 0 0 1 7 7 V656 z" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.3"/><text x="906" y="646" font-size="12.5" font-weight="600" font-family="Menlo,Consolas,monospace" fill="#1f2328">bm_mpn_correspond</text><text x="906" y="671.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">mpn_europe</text><text x="1122" y="671.5" text-anchor="end" font-size="11.5" fill="#59636e">欧洲MPN</text><line x1="897" y1="677" x2="1131" y2="677" stroke="#eaeef2"/><text x="906" y="692.5" font-size="11.5" font-family="Menlo,Consolas,monospace" fill="#1f2328">mpn_asia</text><text x="1122" y="692.5" text-anchor="end" font-size="11.5" fill="#59636e">亚洲MPN</text><circle cx="291" cy="192.5" r="8" fill="#fff" stroke="#8250df"/><text x="291" y="196.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#8250df">1</text><circle cx="321" cy="192.5" r="8" fill="#fff" stroke="#8250df"/><text x="321" y="196.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#8250df">N</text><circle cx="627" cy="127.5" r="8" fill="#fff" stroke="#bc4c00"/><text x="627" y="131.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#bc4c00">1</text><circle cx="595" cy="108.5" r="8" fill="#fff" stroke="#bc4c00"/><text x="595" y="112.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#bc4c00">N</text><circle cx="627" cy="647.5" r="8" fill="#fff" stroke="#bc4c00"/><text x="627" y="651.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#bc4c00">1</text><circle cx="595" cy="765.5" r="8" fill="#fff" stroke="#bc4c00"/><text x="595" y="769.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#bc4c00">N</text><circle cx="861" cy="127.5" r="8" fill="#fff" stroke="#1a7f37"/><text x="861" y="131.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a7f37">1</text><circle cx="887" cy="87.5" r="8" fill="#fff" stroke="#1a7f37"/><text x="887" y="91.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a7f37">N</text><circle cx="861" cy="127.5" r="8" fill="#fff" stroke="#1a7f37"/><text x="861" y="131.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a7f37">1</text><circle cx="887" cy="257.5" r="8" fill="#fff" stroke="#1a7f37"/><text x="887" y="261.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a7f37">N</text><circle cx="861" cy="127.5" r="8" fill="#fff" stroke="#1a7f37"/><text x="861" y="131.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a7f37">1</text><circle cx="887" cy="447.5" r="8" fill="#fff" stroke="#1a7f37"/><text x="887" y="451.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a7f37">N</text><circle cx="861" cy="647.5" r="8" fill="#fff" stroke="#1a7f37"/><text x="861" y="651.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a7f37">1</text><circle cx="887" cy="299.5" r="8" fill="#fff" stroke="#1a7f37"/><text x="887" y="303.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a7f37">N</text><circle cx="861" cy="689.5" r="8" fill="#fff" stroke="#1a7f37"/><text x="861" y="693.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a7f37">N</text><circle cx="887" cy="489.5" r="8" fill="#fff" stroke="#1a7f37"/><text x="887" y="493.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a7f37">N</text><circle cx="861" cy="689.5" r="8" fill="#fff" stroke="#1a7f37"/><text x="861" y="693.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a7f37">N</text><circle cx="887" cy="688.5" r="8" fill="#fff" stroke="#1a7f37"/><text x="887" y="692.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1a7f37">N</text><circle cx="25" cy="192.5" r="8" fill="#fff" stroke="#8250df"/><text x="25" y="196.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#8250df">1</text><circle cx="25" cy="347.5" r="8" fill="#fff" stroke="#8250df"/><text x="25" y="351.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#8250df">N</text><circle cx="321" cy="94.5" r="8" fill="#fff" stroke="#0969da"/><text x="321" y="98.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0969da">1</text><circle cx="321" cy="458.5" r="8" fill="#fff" stroke="#0969da"/><text x="321" y="462.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0969da">N</text><circle cx="321" cy="597.5" r="8" fill="#fff" stroke="#0969da"/><text x="321" y="601.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0969da">N</text><circle cx="595" cy="437.5" r="8" fill="#fff" stroke="#0969da"/><text x="595" y="441.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0969da">1</text><circle cx="595" cy="618.5" r="8" fill="#fff" stroke="#0969da"/><text x="595" y="622.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0969da">N</text></svg></div>
+<!--/DIAG:er-->
+<div class="say">紫色是读文件用的列配置。蓝色是一次上传产生的数据：上传记录、文件原始行、早期 BOM，都挂在上传记录下面。橙色是客户信息和公司物料库。绿色是匹配用的基础数据：制造商名称映射、物料编码映射、AVL、MPN 差异，匹配最后都落到物料库上。</div>
+<div class="tableWrap">
+<table>
+  <tr><th>分组</th><th>表</th><th>存什么</th><th>数据从哪来</th></tr>
+  <tr><td rowspan="3">一次上传产生</td><td class="k">bm_customer_bom</td><td>上传记录：客户、项目、文件、上传时选的条件、转换状态</td><td>上传页面</td></tr>
+  <tr><td class="k">bm_customer_bom_list</td><td>文件里的每一行，原样保存</td><td>转换时写入</td></tr>
+  <tr><td class="k">bm_het_early_bom</td><td>早期 BOM，转换结果</td><td>转换时写入，之后可在页面维护</td></tr>
+  <tr><td rowspan="2">读取配置</td><td class="k">bm_customer_template</td><td>表头在第几行</td><td rowspan="2">页面维护，上传时固定用同一条</td></tr>
+  <tr><td class="k">bm_customer_template_datafield</td><td>导入模版的列标题对应哪个公司字段</td></tr>
+  <tr><td rowspan="4">匹配用的基础数据</td><td class="k">bm_ctoh_item_mapping</td><td>客户料号对应的公司料号</td><td rowspan="4">页面维护</td></tr>
+  <tr><td class="k">bm_mpn_correspond</td><td>欧洲 MPN 对应的亚洲 MPN</td></tr>
+  <tr><td class="k">bm_bom_avl</td><td>客户认可的制造商和 MPN</td></tr>
+  <tr><td class="k">bm_manufacturer_mapping</td><td>制造商名称的客户写法对应公司内部简称</td></tr>
+  <tr><td rowspan="2">主数据</td><td class="k">bm_plm_item</td><td>公司物料库</td><td>队列 plm_item，定时任务</td></tr>
+  <tr><td class="k">het_customer_info</td><td>客户信息，用到其中的所属集团和规则类型</td><td>未核实</td></tr>
+  <tr><td>预转换</td><td class="k">bm_customer_file_transfer</td><td>博世、Nortek 原始文件的上传记录</td><td>预转换页面</td></tr>
+</table>
+</div>
+<p class="gray">图里只列了转换用到的主要字段。<code>bm_customer_file_transfer</code> 和其他表没有关联，没画进图里。</p>
+
+<h2>5. ODM BOM 转换</h2>
+<h3>5.1 和 OEM 相同的地方</h3>
+<ul>
+  <li>都是先下载导入模版，按模版整理好再上传；系统按列标题取值。</li>
+  <li>上传后页面马上返回，转换在后台跑；转换期间用 Redis 加“转换中”标记。状态值含义相同：1 转换中、0 完成、2 失败。页面上 OEM 显示为未转换、已转换、转换失败，ODM 显示为转换中、转换完成、转换失败。</li>
+  <li>都到公司物料库 <code>bm_plm_item</code> 里找料。</li>
+  <li>上传时同样要选物料状态、所属部门、是否过滤客供料、是否过滤客户专用料，规则一样：部门决定料号是 20 还是 10 开头，客供料按 1030、2030 开头过滤，客户专料按 LOA 标识过滤。</li>
+  <li>数据可见范围一样：admin 账号和 <code>bom_admin</code> 角色看全部，其他人只看自己上传的。</li>
+</ul>
+
+<h3>5.2 ODM 转换流程</h3>
+<div class="diagram ov">
+  <div class="ovPhase ovPre">
+    <div class="ovTitle">上传前：准备导入文件</div>
+    <div class="ovPreBody">
+      <div class="ovLanes">
+        <div class="ovLane">
+          <div class="ovBox"><b>下载「ODMBOM导入模版」</b><small>6 列：LibRef、Comment、Description、Designator、Footprint、Quantity</small></div>
+          <span class="ovArrow">→</span>
+          <div class="ovBox"><b>按模版整理 BOM</b><small>列标题不能改，系统按列标题取值</small></div>
+        </div>
+      </div>
+      <span class="ovArrow ovBig">→</span>
+      <div class="ovBox ovUpload"><b>上传导入模版</b><small>选客户、物料状态、部门、是否过滤客供料和客户专用料、是否批量匹配</small></div>
+    </div>
+  </div>
+  <div class="ovDown">↓</div>
+  <div class="ovPhase ovPost">
+    <div class="ovTitle">上传后：系统在后台转换</div>
+    <div class="ovSteps">
+      <div class="ovStep"><span class="ovNum">①</span><b>读取文件</b><small>文件的一行对应一行数据，数量直接用 Quantity。不合并、不拆分</small></div>
+      <span class="ovArrow">→</span>
+      <div class="ovStep"><span class="ovNum">②</span><b>找公司料号：按料号</b><small>LibRef 是 11 位数字时，当作公司料号精确查 1 条，再从替代料关系里取最多 3 条替代料</small></div>
+      <span class="ovArrow">→</span>
+      <div class="ovStep"><span class="ovNum">③</span><b>找公司料号：按规格</b><small>其他情况，把 Comment、Description、Footprint、LibRef 拼成规格串发给 Dify AI，AI 返回元器件大类和规范化规格，再到物料库按规格查，取最多 4 条</small></div>
+      <span class="ovArrow">→</span>
+      <div class="ovStep"><span class="ovNum">④</span><b>写入早期 BOM</b><small>第 1 条匹配结果记为主料；没找到的记为未匹配</small></div>
+    </div>
+  </div>
+  <div class="ovDown">↓</div>
+  <div class="ovPhase ovPre">
+    <div class="ovTitle">转换后：在页面上补匹配</div>
+    <div class="ovSteps">
+      <div class="ovBox"><b>智能匹配</b><small>对未匹配的行调 AI，每次最多 10 行，每行推荐 3 条，原始行保留</small></div>
+      <div class="ovBox"><b>手动匹配</b><small>从物料库里选料填到这一行</small></div>
+      <div class="ovBox"><b>增加替代料</b><small>在早期 BOM 明细页操作</small></div>
+      <div class="ovBox"><b>重新转换</b><small>删掉旧记录和旧结果，重新解析文件</small></div>
+    </div>
+  </div>
+</div>
+<p>和 OEM 最大的区别有三点：</p>
+<ul>
+  <li><b>输入不同</b>：ODM 模版只有 6 列，没有客户物料编码和制造商；文件一行对应一行，不做合并和拆分。</li>
+  <li><b>找料方式不同</b>：OEM 靠物料编码映射、MPN、客户 AVL 三份基础数据去查；ODM 不用这些基础数据，LibRef 是公司料号就直接查，否则交给 AI 按规格匹配。</li>
+  <li><b>匹配时机不同</b>：OEM 上传后一定自动匹配；ODM 默认不匹配，可以上传时选批量匹配，也可以之后在页面上逐行智能匹配或手动匹配。</li>
+</ul>
+
+<h3>5.3 ODM 系统架构图</h3>
+<div class="diagram ar">
+  <div class="arMain">
+    <div class="arBand arFe"><div class="arLabel">前端页面<br>Vue3</div><div class="arCards"><div class="arCard"><b>ODM BOM 上传列表</b><small>views/odmbom。下载导入模版、上传、看状态、重新转换</small></div><div class="arCard"><b>ODM 早期 BOM 明细</b><small>views/odmearlybom。智能匹配、手动匹配、增加替代料、编辑</small></div></div></div>
+    <div class="arLink">↓ <span>HTTP 接口</span></div>
+    <div class="arBand arBe"><div class="arLabel">后端<br>odmbom<br>odmearlybom</div><div class="arCards"><div class="arCard"><b>接口层 Controller</b><small>上传记录和早期 BOM 各一个 Controller</small></div><div class="arCard"><b>转换流程 Service</b><small>parseToEarlyBom()：读取 → 找料 → 写入</small></div><div class="arCard"><b>找料：按料号</b><small>LibRef 是 11 位数字时，精确查 1 条，再取最多 3 条替代料</small></div><div class="arCard"><b>找料：按规格</b><small>AI 返回大类和规格后，拼条件查物料库</small></div></div></div>
+    <div class="arLink">↓ <span>读写</span></div>
+    <div class="arBand arData"><div class="arLabel">数据与<br>中间件</div><div class="arCards"><div class="arCard"><b>MySQL</b><small>上传记录 bm_odm_customer_bom、早期 BOM bm_het_odm_early_bom、物料库 bm_plm_item</small></div><div class="arCard"><b>Redis</b><small>转换中标记 odm_bom_transfer_记录ID</small></div><div class="arCard"><b>MinIO</b><small>上传的 BOM 文件</small></div></div></div>
+  </div>
+  <div class="arExt">
+    <div class="arExtTitle">外部系统</div>
+    <div class="arExtRow arExtSap">
+      <span class="arExtArrow">→<small>发规格串<br>收大类和规格</small></span>
+      <div class="arCard"><b>Dify AI 工作流</b><small>地址由配置项 dify.url 提供</small></div>
+    </div>
+  </div>
+</div>
+<p>上传接口是 <code>POST /odmbom/bmOdmCustomerBom/add</code>，智能匹配接口是 <code>POST /odmbom/bmOdmCustomerBom/reMatchByAi</code>。早期 BOM 表里，<code>odm_lib_ref</code>、<code>odm_comment</code>、<code>odm_description</code>、<code>odm_designator</code>、<code>odm_footprint</code>、<code>odm_quantity</code> 存文件原始六列，<code>generate_num</code> 标记来自文件的第几行，<code>match_status</code> 是 0 未匹配、1 已匹配。</p>
+
+<h2>附录</h2>
+
+
+<details>
+<summary>上传时的选项（bm_customer_bom）</summary>
+<div class="tableWrap">
+<table>
+  <tr><th>字段</th><th>含义</th><th>取值</th></tr>
+  <tr><td class="k">merge_tags</td><td>是否合并位号</td><td>0 否 / 1 是 / 2 是但区分物料等级；默认 1</td></tr>
+  <tr><td class="k">dept</td><td>部门，决定料号段</td><td>1 汽车电子（20 开头）/ 2 传统家电（10 开头）</td></tr>
+  <tr><td class="k">material_status</td><td>保留哪些物料状态</td><td>YF 研发 / NA 测试 / CA 试产 / AP 批量 / 02 部分失效 / 03 采购失效 / 04 完全失效 / 99 完全停产；默认 CA、AP</td></tr>
+  <tr><td class="k">is_customer_supply</td><td>是否去掉客供料</td><td>1 是 / 0 否；默认 1</td></tr>
+  <tr><td class="k">loa_identification</td><td>是否去掉客户专料</td><td>1 是 / 0 否；默认 1</td></tr>
+  <tr><td class="k">aml_match_brand</td><td>AVL 来源是否要求品牌一致</td><td>1 是 / 0 否；默认 0</td></tr>
+  <tr><td class="k">transform_hrt_bom</td><td>转换状态</td><td>1 转换中 / 0 已完成 / 2 失败</td></tr>
+</table>
+</div>
+</details>
+
+<details>
+<summary>早期 BOM 主要字段（bm_het_early_bom）</summary>
+<div class="tableWrap">
+<table>
+  <tr><th>字段</th><th>含义</th></tr>
+  <tr><td class="k">tag_num / num</td><td>位号 / 用量</td></tr>
+  <tr><td class="k">cust_material_no</td><td>客户料号</td></tr>
+  <tr><td class="k">description / wrapper</td><td>客户给的描述 / 封装</td></tr>
+  <tr><td class="k">mpn_material_no_a / mpn_a</td><td>客户给的厂家 / 型号（拆分后每行一组）</td></tr>
+  <tr><td class="k">material_rank</td><td>客户标的物料等级，A / B / CCRTL 要求厂家一致<span class="tbd">（CCRTL 全称待确认）</span></td></tr>
+  <tr><td class="k">match_aml</td><td>“是” 表示只能用客户 AVL 里的料</td></tr>
+  <tr><td class="k">het_material_no</td><td>对上的公司料号</td></tr>
+  <tr><td class="k">material_name / het_mpn / manufacturer_name</td><td>公司物料的名称 / 型号 / 厂家；未匹配时填客户原始信息</td></tr>
+  <tr><td class="k">life_cycle_state</td><td>公司物料的状态</td></tr>
+  <tr><td class="k">major</td><td>MAIN 主料 / ALT 替代料</td></tr>
+  <tr><td class="k">main</td><td>来源：0 主料 / 1 替代料 / 2 系统推荐 / 3 人工新增</td></tr>
+  <tr><td class="k">status</td><td>0 未匹配 / 1 已匹配</td></tr>
+  <tr><td class="k">remarks</td><td>“AML” 表示通过客户 AVL 找到的</td></tr>
+</table>
+</div>
+</details>
+
+<details>
+<summary>代码位置</summary>
+<p class="gray">后端前缀 <code>het-module-main/het-main/src/main/java/com/het/modules/oembom/</code></p>
+<div class="tableWrap">
+<table>
+  <tr><th>环节</th><th>位置</th></tr>
+  <tr><td>入口</td><td><code>controller/BmCustomerBomController.java</code> <code>add()</code> / <code>edit()</code></td></tr>
+  <tr><td>整体流程</td><td><code>service/impl/BmCustomerBomServiceImpl.java</code> <code>saveAndImport()</code>、<code>toHetEarlyBom()</code></td></tr>
+  <tr><td>① 读格式</td><td><code>BmCustomerTemplateServiceImpl.getTemplatePair()</code>、<code>modules/utils/FileImport.readExcelFromUrl()</code></td></tr>
+  <tr><td>② 合并拆分</td><td><code>entity/BmCustomerBom.buildHetEarlyBom()</code>、<code>entity/BmHetEarlyBom.splitByRow() / splitByColumn() / splitTagToNumber()</code></td></tr>
+  <tr><td>③ 匹配</td><td><code>mapper/xml/BmHetEarlyBomMapper.xml</code> <code>convertEarlyBomByMpnOrItemMapping</code></td></tr>
+  <tr><td>④ 筛选</td><td><code>BmCustomerBomServiceImpl.filterEarlyBom() / dealBom() / handleRankMaterials()</code></td></tr>
+  <tr><td>⑤ 主替料</td><td><code>BmHetEarlyBomServiceImpl.processMajorResort() / fillHetMaterialName()</code></td></tr>
+  <tr><td>预转换</td><td><code>BmCustomerFileTransferController</code>、<code>strategy/</code></td></tr>
+  <tr><td>物料库同步</td><td><code>listener/PlmItemInfoReceiver.java</code>、<code>job/SyncItemJob.java</code></td></tr>
+  <tr><td>前端</td><td><code>views/bmcustomerbom/</code>、<code>views/bom/bmhetearlybom/</code>、<code>views/bom/fileTransfer/</code></td></tr>
+</table>
+</div>
+</details>
+
+<h2>6. 优化方案</h2>
+
+<h3>6.1 当前问题总结</h3>
+<p>经复盘，当前 BOM 转换存在以下主要问题：</p>
+<div class="tableWrap">
+<table>
+  <tr><th>#</th><th>问题</th><th>影响</th></tr>
+  <tr><td>1</td><td><b>客户 BOM 格式差异大</b>：文件格式有 xls、word、pdf、txt 等，内容差异有单板、套板、单项目、多项目聚合；数据完整性不一，有的有 AVL、有 MPN，有的无 MPN、只有规格描述</td><td>无法为每个客户定制识别原文件的方案，通用性低，后续项目计划的开发测试进度受影响，也影响事业部推广使用</td></tr>
+  <tr><td>2</td><td><b>大客户 BOM 行数多、操作体验差</b>：海外家电事业部大客户产品 BOM 超过 500 行甚至几千行，在线作业和核对数据需要不断翻页、横向拖拉、调整栏位宽度</td><td>步骤繁锁，前端操作部分功能无法满足使用</td></tr>
+  <tr><td>3</td><td><b>国内家电 BOM 缺少 MPN</b>：通常只有描述信息（物料名称、规格/描述、位号、数量），没有厂家型号</td><td>现有靠 MPN 匹配的途径失效，重点诉求是以规格/描述自动智能匹配，准确推荐 HET 物料</td></tr>
+  <tr><td>4</td><td><b>导入模版格式限制</b>：客户 BOM 通常还包含物料其他基础信息，模版放不下；转换后与源文件信息无法核对和检查</td><td>需要用户导出数据再两个表格关联检查</td></tr>
+  <tr><td>5</td><td><b>基础数据维护不及时</b>：客户 AVL 变更、HET 物料与客户物料映射、制造商/品牌差异映射、区域 MPN 差异配置等更新滞后</td><td>导致转换过程数据质量问题</td></tr>
+  <tr><td>6</td><td><b>物料选型缺乏综合判断</b>：选料需要综合物料价格排序、库存、品牌、供应交期、优选等多因素</td><td>研发还需要人工跨系统查询</td></tr>
+</table>
+</div>
+
+<h3>6.2 优化思路</h3>
+<div class="lead">
+核心思路：引入 <b>AI Agent</b>，从三个方向优化——<br>
+<b>① Agent 驱动格式转换</b>：用 Agent 理解任意格式的客户 BOM，直接转成标准导入模版，消除人工整理环节；<br>
+<b>② Agent 增强物料匹配</b>：在现有三条匹配途径基础上，增加 Agent 语义匹配能力，提升匹配率和准确度；<br>
+<b>③ 历史数据沉淀与复用</b>：将用户确认的转换结果沉淀为知识库，后续转换自动复用，越用越准。
+</div>
+
+<h3>6.3 方案一：Agent 驱动格式转换</h3>
+<p class="gray">解决问题 1、4</p>
+<h4>6.3.1 目标</h4>
+<p>用户直接上传客户原始 BOM（xls、xlsx、csv、pdf、txt 等任意格式），Agent 自动解析并转成「OEMBOM导入模版」格式，<b>不再要求用户手工整理</b>。</p>
+
+<h4>6.3.2 方案说明</h4>
+<div class="tableWrap">
+<table>
+  <tr><th>环节</th><th>当前做法</th><th>优化后</th></tr>
+  <tr><td>文件解析</td><td>只能识别固定模版格式，博世、Nortek 各写一套预转换策略</td><td>Agent 对原始文件做 OCR / 文本提取，识别表头、表体结构，理解列含义</td></tr>
+  <tr><td>列映射</td><td>列标题必须和模版一致，靠配置表 bm_customer_template_datafield 做硬映射</td><td>Agent 根据列标题、列内容语义推断对应的公司字段（如 "Part Number" → 客户物料编码，"Mfr P/N" → 制造商物料编码）</td></tr>
+  <tr><td>输出与校验</td><td>转换结果只能在早期 BOM 页面查看</td><td>Agent 输出标准模版格式文件，同时生成源文件到模版的字段映射关系和转换日志，支持用户核对</td></tr>
+</table>
+</div>
+
+<h4>6.3.3 流程设计</h4>
+<div class="diagram ov">
+  <div class="ovPhase ovPost">
+    <div class="ovTitle">Agent 转换流程</div>
+    <div class="ovSteps">
+      <div class="ovStep"><span class="ovNum">①</span><b>文件解析</b><small>Agent 提取原始文件内容，识别表格结构、表头行、数据行</small></div>
+      <span class="ovArrow">→</span>
+      <div class="ovStep"><span class="ovNum">②</span><b>语义列映射</b><small>Agent 推断每列对应的公司字段，生成映射关系供用户确认</small></div>
+      <span class="ovArrow">→</span>
+      <div class="ovStep"><span class="ovNum">③</span><b>结构化转换</b><small>按映射关系提取数据，生成标准模版</small></div>
+      <span class="ovArrow">→</span>
+      <div class="ovStep"><span class="ovNum">④</span><b>用户确认</b><small>展示映射关系和转换预览，用户确认或调整后，进入现有导入流程</small></div>
+    </div>
+  </div>
+</div>
+
+<h4>6.3.4 关键设计</h4>
+<ul>
+  <li><b>客户 Profile 记忆</b>：同一客户的 BOM 格式通常一致。Agent 首次转换后，保存该客户的列映射关系、表头位置、特殊处理规则，后续同客户 BOM 直接复用，无需重复确认。</li>
+  <li><b>多格式支持</b>：pdf 和 word 先做 OCR / 文本提取转成结构化数据，再交给 Agent 处理。txt 格式按分隔符（制表符、逗号等）解析。</li>
+  <li><b>转换日志</b>：记录每一列的映射依据、每一行的处理方式（合并、拆分、跳过），用户可导出对照检查，解决问题 4 中"转换后无法和源文件核对"的痛点。</li>
+  <li><b>兼容现有流程</b>：Agent 输出的是标准导入模版，后续的合并拆分、匹配、筛选、定主替料流程不变，降低改造风险。</li>
+</ul>
+
+<h3>6.4 方案二：Agent 增强物料匹配</h3>
+<p class="gray">解决问题 3、6</p>
+<h4>6.4.1 目标</h4>
+<p>在现有三条匹配途径（物料编码映射、MPN 查物料库、客户 AVL）的基础上，增加 Agent 语义匹配能力，<b>提升匹配率</b>，尤其解决无 MPN、只有规格描述的场景。</p>
+
+<h4>6.4.2 方案说明</h4>
+<div class="tableWrap">
+<table>
+  <tr><th>匹配途径</th><th>当前</th><th>优化后</th></tr>
+  <tr><td>途径 1：物料编码映射</td><td>查 bm_ctoh_item_mapping</td><td>不变</td></tr>
+  <tr><td>途径 2：MPN 查物料库</td><td>精确匹配 MPN</td><td>增加 MPN 模糊匹配：Agent 处理 MPN 中的前后缀差异（如包装码、温度等级后缀），提升命中率</td></tr>
+  <tr><td>途径 3：客户 AVL</td><td>查 bm_bom_avl</td><td>不变</td></tr>
+  <tr><td style="background:#dafbe1;"><b>途径 4（新增）：Agent 语义匹配</b></td><td>—</td><td>对前三条途径都未命中的行，Agent 根据规格描述（物料名称、描述、封装等）在物料库中进行语义检索和匹配推荐</td></tr>
+</table>
+</div>
+
+<h4>6.4.3 Agent 语义匹配流程</h4>
+<div class="diagram ov">
+  <div class="ovPhase ovPost">
+    <div class="ovTitle">途径 4：Agent 语义匹配（针对前三条途径未命中的行）</div>
+    <div class="ovSteps">
+      <div class="ovStep"><span class="ovNum">①</span><b>规格解析</b><small>Agent 从物料名称、描述、封装等字段提取关键参数：大类、阻值/容值、封装尺寸、精度、耐压等</small></div>
+      <span class="ovArrow">→</span>
+      <div class="ovStep"><span class="ovNum">②</span><b>物料库检索</b><small>按提取的参数组合条件查询 bm_plm_item，支持参数权重和模糊匹配</small></div>
+      <span class="ovArrow">→</span>
+      <div class="ovStep"><span class="ovNum">③</span><b>匹配度评分</b><small>Agent 对候选物料逐项比对参数，给出匹配度分数和匹配明细</small></div>
+      <span class="ovArrow">→</span>
+      <div class="ovStep"><span class="ovNum">④</span><b>综合排序推荐</b><small>结合匹配度、物料状态、库存、价格、品牌优选等因素排序，推荐 Top N</small></div>
+    </div>
+  </div>
+</div>
+
+<h4>6.4.4 关键设计</h4>
+<ul>
+  <li><b>匹配度可视化</b>：每条推荐结果附带匹配度分数和匹配明细（哪些参数一致、哪些有差异），让用户快速判断，而不是只给一个"已匹配/未匹配"的状态。</li>
+  <li><b>MPN 智能纠偏</b>：Agent 识别 MPN 中的包装码、温度等级、精度后缀等非核心差异，扩大匹配范围。例如 "RC0603FR-0710KL" 和 "RC0603FR-0710K" 只差包装码后缀，应视为同一型号。</li>
+  <li><b>综合选料建议</b>：匹配结果不只看"能不能对上"，还结合物料价格排序、库存数据、品牌优选策略、供应交期等信息给出综合推荐排序，减少研发跨系统查询。</li>
+  <li><b>批量与单行兼顾</b>：转换时对未匹配行批量调用 Agent；转换后在早期 BOM 页面也支持逐行调用 Agent 重新匹配。</li>
+</ul>
+
+<h3>6.5 方案三：历史数据沉淀与复用</h3>
+<p class="gray">解决问题 1、5</p>
+<h4>6.5.1 目标</h4>
+<p>将每次转换中<b>用户确认的结果</b>（包括列映射、物料匹配选择、人工补料等）沉淀为可复用的知识数据，后续转换自动优先查询历史记录，实现"越用越准"。</p>
+
+<h4>6.5.2 沉淀的数据类型</h4>
+<div class="tableWrap">
+<table>
+  <tr><th>沉淀类型</th><th>数据来源</th><th>复用场景</th></tr>
+  <tr><td><b>客户列映射记忆</b></td><td>方案一中用户确认的列映射关系</td><td>同客户后续上传 BOM 时，自动复用映射，无需重复确认</td></tr>
+  <tr><td><b>物料匹配记录</b></td><td>用户在早期 BOM 页面确认的匹配结果：包括系统推荐后用户接受的、人工手动匹配的</td><td>后续转换时，相同客户料号 / 相同 MPN / 相同规格描述的行，优先使用历史确认结果</td></tr>
+  <tr><td><b>人工补料记录</b></td><td>未匹配行由用户手动选择公司料号</td><td>自动补充到物料编码映射表（bm_ctoh_item_mapping），或作为新的 MPN 对应关系</td></tr>
+  <tr><td><b>匹配纠正记录</b></td><td>系统匹配了但用户改成了其他料号</td><td>Agent 学习纠正偏好，调整匹配策略权重；同时检查是否需要更新基础映射数据</td></tr>
+</table>
+</div>
+
+<h4>6.5.3 复用机制</h4>
+<div class="diagram ov">
+  <div class="ovPhase ovPost">
+    <div class="ovTitle">历史数据复用流程</div>
+    <div class="ovSteps">
+      <div class="ovStep"><span class="ovNum">①</span><b>历史优先查询</b><small>匹配时先查历史确认记录：同客户 + 同客户料号 / 同 MPN / 相似规格描述</small></div>
+      <span class="ovArrow">→</span>
+      <div class="ovStep"><span class="ovNum">②</span><b>命中则直接用</b><small>历史记录命中，标记"来源：历史确认"，置信度高，排序靠前</small></div>
+      <span class="ovArrow">→</span>
+      <div class="ovStep"><span class="ovNum">③</span><b>未命中走常规</b><small>无历史记录，走现有三条途径 + Agent 语义匹配</small></div>
+      <span class="ovArrow">→</span>
+      <div class="ovStep"><span class="ovNum">④</span><b>结果回写沉淀</b><small>用户确认后，将本次结果写入历史库，供后续复用</small></div>
+    </div>
+  </div>
+</div>
+
+<h4>6.5.4 关键设计</h4>
+<ul>
+  <li><b>自动反哺基础数据</b>：人工补料确认后，系统自动提示是否将该对应关系写入物料编码映射表（bm_ctoh_item_mapping）或 MPN 差异表（bm_mpn_correspond），减少基础数据维护不及时的问题。</li>
+  <li><b>数据有效性管理</b>：历史记录关联物料状态，当公司物料状态变为"完全失效"或"完全停产"时，自动标记相关历史记录为失效，避免推荐过期物料。</li>
+  <li><b>跨客户复用</b>：同一 MPN 的匹配结果可跨客户复用（受规则类型约束：特殊规则类型的仅限本客户复用，默认规则类型的可跨同集团客户复用）。</li>
+  <li><b>沉淀数据可维护</b>：提供历史匹配记录的查看和管理页面，支持人工审核、修正、删除不正确的历史记录。</li>
+</ul>
+
+<h3>6.6 三个方案的协同关系</h3>
+<!--DIAG:optimize-overview-->
+<div class="diagram ov">
+  <div class="ovPhase ovPre">
+    <div class="ovTitle">优化前（当前流程）</div>
+    <div class="ovPreBody">
+      <div class="ovLanes">
+        <div class="ovLane">
+          <div class="ovBox" style="border-color:#d4a72c;background:#fff8c5;"><b>人工整理</b><small>客户原始 BOM → 手工填写导入模版<br>⚠ 耗时、易错、不同客户反复适配</small></div>
+          <span class="ovArrow">→</span>
+          <div class="ovBox"><b>系统转换</b><small>合并拆分 → 匹配 → 筛选 → 定主替料</small></div>
+          <span class="ovArrow">→</span>
+          <div class="ovBox" style="border-color:#d4a72c;background:#fff8c5;"><b>大量未匹配</b><small>人工逐行补料<br>⚠ 无 MPN 的行几乎全靠人工</small></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="ovDown">↓ 优化 ↓</div>
+  <div class="ovPhase ovPost">
+    <div class="ovTitle">优化后（Agent 驱动）</div>
+    <div class="ovPreBody">
+      <div class="ovLanes">
+        <div class="ovLane">
+          <div class="ovBox" style="border-color:#1a7f37;background:#dafbe1;"><b>方案一：Agent 格式转换</b><small>任意格式 → 自动生成标准模版<br>✓ 客户 Profile 记忆，越用越快</small></div>
+          <span class="ovArrow">→</span>
+          <div class="ovBox" style="border-color:#1a7f37;background:#dafbe1;"><b>方案二：Agent 增强匹配</b><small>三条途径 + Agent 语义匹配<br>✓ 匹配度评分，综合选料推荐</small></div>
+          <span class="ovArrow">→</span>
+          <div class="ovBox" style="border-color:#1a7f37;background:#dafbe1;"><b>方案三：历史沉淀复用</b><small>确认结果自动沉淀，后续直接复用<br>✓ 自动反哺基础数据，越用越准</small></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<!--/DIAG:optimize-overview-->
+
+<div class="tableWrap">
+<table>
+  <tr><th>方案</th><th>解决的核心问题</th><th>对现有系统的影响</th></tr>
+  <tr><td>方案一：Agent 格式转换</td><td>问题 1（格式差异）、问题 4（模版限制）</td><td>新增 Agent 转换入口，现有导入流程不变；替代人工整理和预转换环节</td></tr>
+  <tr><td>方案二：Agent 增强匹配</td><td>问题 3（无 MPN 匹配）、问题 6（选料综合判断）</td><td>在现有匹配步骤后增加 Agent 兜底匹配；匹配结果增加匹配度字段</td></tr>
+  <tr><td>方案三：历史沉淀复用</td><td>问题 1（重复适配）、问题 5（基础数据维护）</td><td>新增历史匹配记录表；匹配流程增加历史查询前置步骤</td></tr>
+</table>
+</div>
+<div class="say">三个方案覆盖了 BOM 转换的完整链路：方案一解决"进来"的问题（格式转换），方案二解决"对上"的问题（物料匹配），方案三解决"记住"的问题（经验沉淀）。三者协同后，转换流程从"人工驱动、逐次适配"变为"Agent 驱动、持续学习"。</div>
+
+</main>
+</body>
+</html>
