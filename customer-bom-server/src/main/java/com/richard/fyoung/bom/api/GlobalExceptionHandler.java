@@ -1,0 +1,43 @@
+package com.richard.fyoung.bom.api;
+
+import cn.dev33.satoken.exception.NotLoginException;
+import cn.dev33.satoken.exception.NotPermissionException;
+import com.richard.fyoung.bom.domain.dto.BomErrorCode;
+import com.richard.fyoung.bom.domain.dto.BomResponse;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.validation.BindException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@Slf4j
+@RestControllerAdvice(basePackages = "com.richard.fyoung.bom.api")
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(NotLoginException.class)
+    @ResponseStatus(HttpStatus.UNAUTHORIZED)
+    public BomResponse<Void> handleNotLogin(NotLoginException e) {
+        return BomResponse.error(BomErrorCode.UNAUTHORIZED);
+    }
+
+    @ExceptionHandler(NotPermissionException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public BomResponse<Void> handleNotPermission(NotPermissionException e) {
+        return BomResponse.error(BomErrorCode.FORBIDDEN);
+    }
+
+    @ExceptionHandler({MethodArgumentNotValidException.class, BindException.class})
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public BomResponse<Void> handleValidation(Exception e) {
+        return BomResponse.error(BomErrorCode.PARAM_INVALID);
+    }
+
+    @ExceptionHandler(Exception.class)
+    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
+    public BomResponse<Void> handleGeneral(Exception e) {
+        log.error("unexpected error", e);
+        return BomResponse.error(BomErrorCode.INTERNAL_ERROR);
+    }
+}
