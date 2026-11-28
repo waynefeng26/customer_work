@@ -15,3 +15,12 @@ sa-token:
   token-name: satoken
   is-read-cookie: false
   is-read-header: true
+
+# starter 的记忆域默认落库（store-mode=jdbc），会在启动期拉起它自己的 MySQL 数据源并跑 Flyway。
+# 本测试没有 MySQL，显式降为 memory，只验证 BOM 模块自己的 Bean 装配。
+customer-work:
+  memory:
+    store-mode: memory
+    consent-store-mode: memory
+  harness:
+    memory-store-mode: memory
