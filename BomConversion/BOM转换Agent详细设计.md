@@ -1,7 +1,7 @@
 # BOM 转换 Agent 详细设计
 
 文档编号：HET-BOM-AGENT-20261124-002  
-版　　本：V3.0  
+版　　本：V3.2  
 编 写 人：AI Agent  
 编写日期：2026-11-24（V1.0）／2026-11-27（V2.0、V3.0）  
 上游文档：《BOM 转换 Agent 可行性评估》V1.2（以下简称"可行性评估"）；《基于 customer_work 平台扩展智能审批与智能报价 Agent 可行性评估报告》（以下简称"平台评估"）  
@@ -15,6 +15,7 @@
 | V2.0 | 2026-11-27 | 结合《平台评估》报告优化：① 新增与 customer_work 平台的集成策略（1.5、2.4、11 章），复用 admin 控制面的 Agent 资产管理、发布治理、评测门禁、多租户隔离与成本计量，BOM Agent 以 `customer-work-starter` 注册为平台内 Agent 实体而非完全独立部署；② 鉴权改为对接 admin SSO 或 Sa-Token，不另建用户体系；③ 新增 Prompt 版本发布门禁与灰度机制（6.1 节增强）；④ 新增运行时健康检查与装配验证（新增 11.3 节），回应平台评估中"装配正确性缺乏运行时验证"的风险；⑤ 增加多租户支持说明（新增 1.5.3 节）；⑥ 强化"确定性数值必须由确定性工具产出"原则（1.2 节增强），审核环节借鉴平台 HITL 闭环设计；⑦ 新增成本归集与预算管控章节（11.4 节）；⑧ 优化评估章节，接入平台 EvalOps 能力 |
 | V3.0 | 2026-11-27 | **技术栈对齐 customer_work**：① 总体设计（第 2 章）完整重写——技术栈从 Python/FastAPI/PostgreSQL/SQLAlchemy 转为 Java 17/Spring Boot/MySQL/MyBatis-Plus，直接依赖 `customer-work-starter` 实现原生级平台集成而非松散 API 挂接；② 新增 `customer-bom-server` Maven 模块设计（2.3 模块依赖、2.5 代码结构），与 `customer-work-app-server` 平级；③ 新增双数据源与物料镜像策略（2.6 节），通过夜间 ETL 将上游 PostgreSQL 物料数据同步至 MySQL 镜像表，消除跨库 JOIN；④ 新增 starter 能力复用清单（2.8 节），逐项列出 11 项 starter 能力的使用方式；⑤ 更新 1.5 节鉴权方案（原生 Sa-Token 注解替代 Python 读 Redis）和多租户方案（MyBatis-Plus `TenantLineInnerInterceptor` 替代 SQLAlchemy Session 事件）。**注**：下游章节（5~9 章）的 Python/PostgreSQL 引用需后续逐章对齐 |
 | V3.1 | 2026-11-27 | **L4 判定独立为物料智能分类 Agent**：① L4 分类+参数抽取+候选裁决提取为独立的 `MaterialClassifier`（`customer-work-starter` 的 `capability/materialintel/` 包），BOM Agent 改为调用方而非自建（6.4、6.5、7.8 节更新）；② 引入 Jev（TypeSafe System One）替代 L4 分类/非元器件检测/候选裁决的 LLM 调用，仅参数抽取和列映射保留 LLM；③ 更新代码结构（2.5 节）和 starter 复用清单（2.8 节）；④ 完整设计见 `物料智能分类Agent设计.md` |
+| V3.2 | 2026-11-28 | **架构修正——Agent 是编排器，不是匹配引擎**：确认"BOM 匹配服务"指的是**现有 SpringBoot（JeecgBoot）应用**，已经通过 REST API 提供完整的确定性处理能力（文件解析、模板列映射、合并拆分、第 1~3 级匹配、筛选、主替料、早期 BOM 写入）。`customer-bom-server` 的角色是**编排器**——通过 REST API 调用现有服务完成确定性匹配，自己只负责 AI 增强层（Level 0 历史复用、Level 4 参数匹配、AI 列映射推断、MPN 归一化增强、交叉校验、风险分级、审核工作簿）。① 重写 §2.1（集成定位）、§2.2（部署架构）、§2.5（代码结构），移除自建匹配引擎描述，新增现有服务 API Client 和 AI 增强层；② 重写 §2.6（双数据源），取消物料大规模镜像方案，Agent 侧仅保留 L4 参数匹配所需的少量物料数据；③ §2.7 新增与现有 SpringBoot BOM 匹配服务的交互关系；④ 新增 §2.9（现有服务 API 契约草案）——定义 Agent 调用现有服务的接口协议（待与业务方联合设计） |
 
 ---
 
@@ -66,7 +67,7 @@
 
 ### 1.5 与 customer_work 平台的集成策略（V2.0 新增）
 
-平台评估报告明确指出：customer_work 已把可复用的 Agent 能力沉淀在 `customer-work-starter` 模块，控制面（模型、Agent、MCP、技能、渠道、评测、发布、账单）与运行面已经分离——这正是"再做一个 Agent"时最需要复用而最难自建的部分。BOM 转换 Agent 应**复用 admin 的资产化发布治理，自建业务域的匹配引擎与确定性计算**。
+平台评估报告明确指出：customer_work 已把可复用的 Agent 能力沉淀在 `customer-work-starter` 模块，控制面（模型、Agent、MCP、技能、渠道、评测、发布、账单）与运行面已经分离——这正是"再做一个 Agent"时最需要复用而最难自建的部分。BOM 转换 Agent 应**复用 admin 的资产化发布治理，作为编排器调用现有 SpringBoot BOM 匹配服务完成确定性处理，自建 AI 增强层**。
 
 #### 1.5.1 集成边界
 
@@ -79,7 +80,7 @@
 | **成本计量** | LLM + Jev 调用的计量接入平台 FinOps（`AgentCallTimingMiddleware` 的逐调用计量 → 日账单对账），复用租户配额与主体速率限流；V3.1 后 Jev 替代大部分 LLM 调用，成本降低约 78% | 本地 `bom_llm_call` 表保留详细调用记录（含 Jev 调用），作为对账辅助与排查依据 |
 | **评测** | Prompt/模型变更前的回归评测走平台 EvalOps（评测集管理、在线实验、评测门禁），评测结果关联发布决策 | BOM 特有的评测集（历史 BOM 对照）与指标定义（绿色行准确率、风险识别召回率等）由 BOM 侧维护 |
 | **审核（HITL）** | 借鉴平台已有的"AI 提议 → 人工授权 → 确定性执行 → 全程可审计"闭环模式，审核工作簿的签名、篡改检测、审核决策幂等 | 审核工作簿的 Excel 生成与回收、逐行校验为 BOM 自建 |
-| **匹配引擎** | — | 全部自建（Java），这是 BOM 领域的核心确定性逻辑；批量 SQL + 确定性规则不涉及 LLM |
+| **确定性匹配** | 文件解析、模板列映射、合并拆分、第 1~3 级匹配（编码映射/MPN/AVL）、筛选、主替料、早期 BOM 写入——全部由**现有 SpringBoot BOM 匹配服务**提供，Agent 通过 REST API 调用（详见 §2.9） | AI 增强层自建：第 0 级历史复用、第 4 级参数匹配（调用 MaterialClassifier）、AI 列映射推断（LLM）、MPN 归一化增强、交叉校验、风险分级、审核工作簿生成/回收 |
 | **可观测性** | 指标接入平台 Prometheus（`bom_agent_*` 命名空间），告警走平台 SLO 框架 | BOM 自有的业务指标（匹配率、各级命中分布、任务耗时 P50/P99） |
 
 #### 1.5.2 鉴权方案
@@ -154,60 +155,74 @@ admin 侧通过 `runtime_endpoint` 探活与下发配置变更；BOM 服务在�
 |------|------|------------------|
 | **平台基础设施层（复用）** | 直接依赖 `customer-work-starter` | Sa-Token 鉴权、`TenantLineInnerInterceptor` 多租户、`ChatModelFactory` 模型构建与路由、`AgentCallTimingMiddleware` Token 计量、`TenantQuotaGuard` 配额保护、`AttachmentFileStorage` MinIO 文件存储、Store SPI 持久化模式、`WindowCounter` 分布式限流 |
 | **控制面层（复用）** | 通过 admin API 或跨库门面 | Agent 资产管理（`AiAgent` 实体的草稿/发布/灰度/回滚/版本快照）、EvalOps（评测集/在线实验/发布门禁）、FinOps（日账单/成本归集/预算告警）、可观测（Prometheus + SLO + 审计）、角色权限分配 |
-| **业务域层（自建）** | `customer-bom-server` 模块内 | 五级匹配引擎、文件解析（Excel/CSV）、行整理（合并/拆分/算用量）、MPN 归一化、筛选排序、审核工作簿生成与回收、物料镜像同步 |
+| **确定性匹配层（调用现有服务）** | 通过 REST API 调用现有 SpringBoot BOM 匹配服务 | 文件解析（Excel/CSV）、模板列映射、行整理（合并/拆分/算用量）、第 1~3 级确定性匹配（编码映射/MPN/AVL）、筛选排序、主替料分配、早期 BOM 写入 |
+| **AI 增强层（自建）** | `customer-bom-server` 模块内 | 第 0 级历史复用、第 4 级参数匹配（MaterialClassifier/Jev）、AI 列映射推断（LLM）、MPN 归一化增强、交叉校验、风险分级、审核工作簿生成与回收 |
 
 > **为什么不用 Python？** 评估报告前提："团队栈为 Java 与 Spring Boot"。starter 是 Java 库，`TenantLineInnerInterceptor`、`AgentGovernanceAssembler`、Sa-Token 注解鉴权、Flyway 迁移管理等核心能力只有 Java 进程能原生获得。用 Python 仅能通过"读 Redis + 调 API"间接对接，无法获得编译期安全与运行时中间件自动织入，本质上是**松散集成**而非**原生复用**。BOM 处理的数据密集操作（Excel 读写、批量 SQL）在 Java 生态有成熟方案（Apache POI、MyBatis 批量操作），不构成选型壁垒。
 
 ### 2.2 部署架构
 
+> **V3.2 重写**：确认"BOM 匹配服务"指**现有 SpringBoot（JeecgBoot）应用**，已通过 REST API 提供确定性处理全流程。`customer-bom-server` 是编排器，不自建匹配引擎。
+
 ```
-┌──────────────────────────────────────────────────────────────────────────────────┐
-│                        customer_work 集群                                        │
-│                                                                                  │
-│  ┌────────────────────────────┐    ┌──────────────────────────────────────┐       │
-│  │  customer-admin-server     │    │  customer-bom-server（新增模块）      │       │
-│  │  (Spring Boot, :8082)      │    │  (Spring Boot, :8083)                │       │
-│  │  控制面：                   │    │  BOM Agent 运行面：                   │       │
-│  │  · Agent 资产/发布/灰度     │    │  · REST API + Sa-Token 鉴权          │       │
-│  │  · EvalOps / FinOps        │◄──►│  · 任务调度（线程池 + DB 任务队列）    │       │
-│  │  · 角色权限/租户管理        │    │  · 五级匹配引擎                      │       │
-│  │  · 配置下发（Nacos）        │    │  · LLM 节点（复用 starter 模型层）    │       │
-│  └──────────┬─────────────────┘    │  · 审核工作簿 / 夜间批量              │       │
-│             │                      └──────────┬───────────────────────────┘       │
-│             │                                  │                                  │
-│  ┌──────────┴──────────────────────────────────┴─────────────────────────┐        │
-│  │  customer-admin-web（Vue3 + Element Plus, :5174）                      │        │
-│  │  · 原有 admin 页面                                                     │        │
-│  │  · 新增 BOM 管理页面（/bom/*）：任务列表/列映射/匹配结果/审核/统计      │        │
-│  └───────────────────────────────────────────────────────────────────────┘        │
-│                                                                                  │
-│  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐                   │
-│  │ MySQL            │  │ Redis           │  │ MinIO           │                   │
-│  │ · customer_admin │  │ · Sa-Token 会话 │  │ · 上传 Excel     │                   │
-│  │ · customer_bom   │  │ · 分布式锁      │  │ · 审核工作簿     │                   │
-│  │   (新建库)       │  │ · 限流计数      │  │ · 最终输出       │                   │
-│  └─────────────────┘  └─────────────────┘  └─────────────────┘                   │
-└──────────────────────────────────────────────────────────────────────────────────┘
-         │                                           │
-         │ Flyway 迁移                                │ HTTPS
-         ▼                                           ▼
-  ┌─────────────────────────┐              ┌──────────────────┐
-  │ 上游物料主数据           │              │ 外部 LLM 服务     │
-  │ （PostgreSQL             │              │ （OpenAI 兼容）   │
-  │  material_master 库）    │              └──────────────────┘
-  │  · public.*（物料库）    │
-  │  · bom.*（业务副本）     │
-  └─────────────────────────┘
-      ↑ 夜间 ETL 同步至 MySQL 物料镜像表
+┌───────────────────────────────────────────────────────────────────────────────────────┐
+│                        customer_work 集群                                             │
+│                                                                                       │
+│  ┌──────────────────────────┐  ┌──────────────────────────────────────────┐            │
+│  │ customer-admin-server    │  │ customer-bom-server（新增，BOM Agent）    │            │
+│  │ (Spring Boot, :8082)     │  │ (Spring Boot, :8083)                     │            │
+│  │ 控制面：                  │  │ 编排器角色：                              │            │
+│  │ · Agent 资产/发布/灰度    │  │ · REST API + Sa-Token 鉴权               │            │
+│  │ · EvalOps / FinOps       │◄►│ · 任务调度（线程池 + DB 任务队列）         │            │
+│  │ · 角色权限/租户管理       │  │ · ★ 调用现有 BOM 服务 API（Level 1~3）    │            │
+│  │ · 配置下发（Nacos）       │  │ · ★ 自建AI增强：L0/L4/AI列映射/MPN      │            │
+│  └────────┬─────────────────┘  │ · LLM 节点（复用 starter 模型层）         │            │
+│           │                    │ · 审核工作簿 / 风险分级                    │            │
+│           │                    └────────┬─────────────────────────────────┘            │
+│           │                             │                                              │
+│           │                   REST API  │（待设计的接口契约，见 §2.9）                    │
+│           │                             ▼                                              │
+│           │   ┌─────────────────────────────────────────────────┐                      │
+│           │   │ 现有 SpringBoot BOM 匹配服务（JeecgBoot）        │                      │
+│           │   │ （已有应用，确定性处理全流程）                     │                      │
+│           │   │ · 文件解析 + 模板列映射                          │                      │
+│           │   │ · 合并/拆分/算用量                               │                      │
+│           │   │ · 第 1~3 级匹配（编码映射/MPN/AVL）              │                      │
+│           │   │ · 筛选 + 主替料分配                              │                      │
+│           │   │ · 早期 BOM 写入                                 │                      │
+│           │   │ · 自有数据库（MySQL，物料/AVL/客户/映射）         │                      │
+│           │   └─────────────────────────────────────────────────┘                      │
+│           │                                                                            │
+│  ┌────────┴──────────────────────────────────────────────────────────────┐              │
+│  │ customer-admin-web（Vue3 + Element Plus, :5174）                       │              │
+│  │ · 原有 admin 页面                                                      │              │
+│  │ · 新增 BOM 管理页面（/bom/*）：任务列表/列映射/匹配结果/审核/统计        │              │
+│  └───────────────────────────────────────────────────────────────────────┘              │
+│                                                                                       │
+│  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐                        │
+│  │ MySQL            │  │ Redis           │  │ MinIO           │                        │
+│  │ · customer_admin │  │ · Sa-Token 会话 │  │ · 上传 Excel     │                        │
+│  │ · customer_bom   │  │ · 分布式锁      │  │ · 审核工作簿     │                        │
+│  │   (Agent自有库)  │  │ · 限流计数      │  │ · 最终输出       │                        │
+│  └─────────────────┘  └─────────────────┘  └─────────────────┘                        │
+└───────────────────────────────────────────────────────────────────────────────────────┘
+                                                     │
+                                                     │ HTTPS
+                                                     ▼
+                                           ┌──────────────────┐
+                                           │ 外部 LLM 服务     │
+                                           │ （OpenAI 兼容）   │
+                                           └──────────────────┘
 ```
 
 **关键部署决策说明**：
 
-1. **`customer-bom-server` 是独立 Spring Boot 进程**（非 admin 内嵌模块）——BOM 匹配涉及 CPU 密集的批量 SQL 与 LLM 调用，与 admin 控制面的请求特征（轻量 CRUD）差异大，混部会互相影响；独立进程可独立 HPA、独立发布；
-2. **前端统一在 `customer-admin-web`**——BOM 页面以 Vue Router 子路由方式加入，不新建前端项目。admin 的菜单、鉴权、租户切换自动获得，用户不感知是"另一个系统"；
-3. **MySQL `customer_bom` 新建库**——BOM 业务表（任务/匹配结果/审核记录/列模板/匹配历史/配置）归属独立库，Flyway 独立管理。admin 通过 `CustomerWorkFacade` 模式（惰性建池/探测/迁移/销毁关池）跨库访问 BOM 数据以支持运维看板与评测；
-4. **物料数据以镜像方式同步到 MySQL**——上游 `material_master`（PostgreSQL）为物料权威数据源。BOM 服务每夜通过 ETL 任务将匹配所需的物料主数据、MPN 索引、AVL、客户信息等同步至 `customer_bom` 库的镜像表。这消除了跨数据库 JOIN 的问题，匹配引擎的全部 SQL 在单一 MySQL 库内执行。镜像表由 Flyway 建表，数据由 ETL 更新，不走租户过滤（`TENANT_IGNORED_TABLES`）；
-5. **与 `customer-work-app-server` 平级**——`customer-bom-server` 在 customer_work 生态中的位置与 `customer-work-app-server`（客服运行面）相同：都依赖 `customer-work-starter`，都由 admin 控制面管理，都独立部署。
+1. **`customer-bom-server` 是编排器（Orchestrator）**——不自建匹配引擎，通过 REST API 调用现有 SpringBoot BOM 匹配服务完成确定性处理（文件解析、Level 1~3 匹配等），自己只负责 AI 增强层（Level 0 历史、Level 4 参数、AI 列映射、MPN 增强、风险分级、审核工作簿）和任务编排。独立 Spring Boot 进程，可独立 HPA、独立发布；
+2. **现有 SpringBoot BOM 匹配服务是确定性处理的权威实现**——文件解析、模板列映射、合并拆分、第 1~3 级匹配、筛选、主替料、早期 BOM 写入等确定性逻辑已经在现有服务中实现并经过生产验证。BOM Agent **不重新实现**这些逻辑，而是通过 REST API 调用（接口契约见 §2.9，待与业务方联合设计）；
+3. **前端统一在 `customer-admin-web`**——BOM 页面以 Vue Router 子路由方式加入，不新建前端项目。admin 的菜单、鉴权、租户切换自动获得，用户不感知是"另一个系统"；
+4. **MySQL `customer_bom` 新建库**——Agent 自有表（任务编排/审核/历史/L4 配置/LLM 记录）归属独立库，Flyway 独立管理。**不包含物料镜像表**——确定性匹配所需的物料数据全部在现有服务侧管理；
+5. **与 `customer-work-app-server` 平级**——`customer-bom-server` 在 customer_work 生态中的位置与 `customer-work-app-server`（客服运行面）相同：都依赖 `customer-work-starter`，都由 admin 控制面管理，都独立部署；
+6. **L4 参数匹配的物料数据访问**——Level 4 参数匹配需要访问物料分类属性数据。方案待定：(a) 现有服务扩展 API 提供参数查询（Agent 只提交分类+参数，服务返回候选），或 (b) Agent 侧少量镜像 L4 所需的物料属性表。倾向方案 (a)，可减少数据同步复杂度。
 
 ### 2.3 模块依赖
 
@@ -281,6 +296,8 @@ customer-bom-server            （新增）BOM 转换 Agent 运行面
 
 ### 2.5 代码结构
 
+> **V3.2 重写**：移除自建匹配引擎（`parsing/`、`normalize/`、`matching/Level1~3`、`rules/`、`etl/`），新增现有服务 API Client（`client/`）和 AI 增强层（`enhance/`）。
+
 ```
 customer-bom-server/
 ├─ pom.xml
@@ -290,126 +307,142 @@ customer-bom-server/
 │  │  ├─ BomDataSourceConfig.java        # customer_bom 库 DataSource + MyBatis 配置
 │  │  ├─ BomSecurityConfig.java          # Sa-Token 路由规则、BOM 权限码注册
 │  │  ├─ BomTenantConfig.java            # 租户忽略表清单、跨租户操作白名单
-│  │  └─ BomProperties.java             # @ConfigurationProperties(prefix = "bom")
-│  ├─ api/                               # REST Controller
-│  │  ├─ FileController.java             # 文件上传/下载
+│  │  ├─ BomProperties.java             # @ConfigurationProperties(prefix = "bom")
+│  │  └─ BomServiceClientConfig.java     # 现有 BOM 匹配服务 HTTP Client 配置（RestTemplate/WebClient）
+│  ├─ api/                               # Agent 对外 REST Controller
 │  │  ├─ JobController.java              # 任务 CRUD、状态查询
-│  │  ├─ MappingController.java          # 列映射确认
+│  │  ├─ MappingController.java          # 列映射确认（含 AI 推断触发）
 │  │  ├─ ReviewController.java           # 审核工作簿下载/回收
 │  │  └─ AdminController.java            # L4 策略维护、统计看板
-│  ├─ domain/                            # 领域模型
+│  ├─ client/                            # ★ 现有 BOM 匹配服务 API Client（V3.2 新增）
+│  │  ├─ BomServiceClient.java           # REST 调用封装（文件上传/检测模板/触发匹配/获取结果/补充结果/回写）
+│  │  ├─ dto/                            # 现有服务请求/响应 DTO
+│  │  │  ├─ ConvertRequest.java          # 触发确定性匹配的请求
+│  │  │  ├─ ConvertResult.java           # 匹配结果（已匹配/未匹配/统计）
+│  │  │  ├─ UnmatchedRow.java            # 未匹配行（供 Agent 做 Level 4）
+│  │  │  ├─ SupplementRequest.java       # Agent 补充匹配结果
+│  │  │  └─ TemplateDetectResult.java    # 客户模板检测结果
+│  │  └─ BomServiceMcpWrapper.java       # 可选：将 REST Client 封装为 MCP 工具
+│  ├─ domain/                            # Agent 领域模型
 │  │  ├─ entity/                         # MyBatis-Plus 贫血 DO
 │  │  ├─ enums/                          # JobState / MatchLevel / RiskGrade 等枚举
-│  │  └─ dto/                            # 请求/响应 DTO
+│  │  └─ dto/                            # Agent 请求/响应 DTO
 │  ├─ pipeline/                          # 任务编排
 │  │  ├─ BomJobStateMachine.java         # 状态机定义与步骤分发
 │  │  ├─ BomTaskQueue.java               # FOR UPDATE SKIP LOCKED 任务队列
 │  │  └─ BomWorkerScheduler.java         # @Scheduled 领取与执行
-│  ├─ parsing/                           # 文件解析
-│  │  ├─ ExcelParser.java                # Apache POI 读取 xlsx/xls/csv
-│  │  └─ ColumnMapper.java              # 标准模板确定性映射 / 客户模板复用 / LLM 推断
-│  ├─ normalize/                         # 行整理
-│  │  ├─ RowMerger.java                  # 合并逻辑（含多组 MPN 并集处理）
-│  │  ├─ RowSplitter.java               # 拆分逻辑（按 MPN 组 + 单元格换行）
-│  │  ├─ QuantityCalculator.java         # 用量计算（位号计数/区间展开）
-│  │  └─ MpnNormalizer.java             # MPN 归一化与后缀规则
-│  ├─ matching/                          # 五级匹配引擎
-│  │  ├─ CustomerScope.java              # 客户规则类型 → 可用客户范围
-│  │  ├─ Level0HistoryMatcher.java       # 第 0 级：历史沉淀
-│  │  ├─ Level1CodeMatcher.java          # 第 1 级：编码映射
-│  │  ├─ Level2MpnMatcher.java           # 第 2 级：MPN 匹配（含欧亚转换）
-│  │  ├─ Level3AvlMatcher.java           # 第 3 级：AVL/AML
-│  │  ├─ Level4ParamMatcher.java         # 第 4 级：调用 starter MaterialClassifier（Jev 分类 + 确定性参数抽取 + 候选查询）
-│  │  └─ MatchOrchestrator.java          # 逐级调度、候选合并
-│  ├─ rules/                             # 筛选与排序
-│  │  ├─ CandidateFilter.java            # F1~F9 筛选规则
-│  │  ├─ CandidateRanker.java            # 六维排序
-│  │  ├─ MajorAlternateAssigner.java     # 主替料分配
-│  │  ├─ GateValidator.java              # 校验闸门
+│  ├─ enhance/                           # ★ AI 增强层（V3.2 新增，Agent 自建的新增能力）
+│  │  ├─ Level0HistoryMatcher.java       # 第 0 级：历史确认复用
+│  │  ├─ Level4ParamMatcher.java         # 第 4 级：调用 starter MaterialClassifier（Jev 分类 + 参数抽取 + 候选查询）
+│  │  ├─ MpnNormEnhancer.java            # MPN 归一化增强（后缀规则 + 欧亚转换增强）
+│  │  ├─ CrossValidator.java             # 交叉校验
 │  │  └─ RiskGrader.java                 # 风险分级
-│  ├─ review/                            # 审核
+│  ├─ review/                            # 审核工作簿（Agent 新增能力）
 │  │  ├─ ReviewWorkbookExporter.java     # 生成审核 Excel（Apache POI）
 │  │  ├─ ReviewWorkbookImporter.java     # 回收审核 Excel + 签名校验
 │  │  └─ ReviewSettler.java              # 审核结果落库 + 历史沉淀
 │  ├─ llm/                               # LLM 节点（V3.1：L4 分类与裁决已移至 starter MaterialClassifier）
 │  │  ├─ BomModelGateway.java            # 通过 starter ChatModelFactory 构建，并发控制/重试
-│  │  ├─ ColumnMappingNode.java          # 节点一：列映射推断（保留 LLM）
+│  │  ├─ ColumnMappingNode.java          # 节点一：列映射推断（保留 LLM，非标模板时使用）
 │  │  └─ ExplainNode.java                # 节点四：风险说明（默认关闭，保留 LLM）
-│  ├─ etl/                               # 物料数据同步
-│  │  ├─ MaterialSyncJob.java            # 夜间 ETL：PG material_master → MySQL 镜像表
-│  │  └─ DerivedTableRefreshJob.java     # 夜间刷新：参数归一化表、MPN 索引
-│  ├─ mapper/                            # MyBatis Mapper 接口
+│  ├─ mapper/                            # MyBatis Mapper 接口（仅 Agent 自有表）
 │  └─ platform/                          # 平台集成
 │     ├─ AgentRegistrar.java             # 启动时向 admin 注册 Agent 实体
 │     ├─ ConfigChangeListener.java       # Nacos 配置变更回调
 │     └─ CostReporter.java              # Token 用量上报 admin FinOps
 ├─ src/main/resources/
-│  ├─ application.yml                    # 端口/数据源/Redis/MinIO/Nacos
+│  ├─ application.yml                    # 端口/数据源/Redis/MinIO/Nacos/现有服务地址
 │  ├─ application-dev.yml
 │  ├─ application-prod.yml
-│  ├─ db/migration/                      # Flyway 迁移脚本（customer_bom 库）
-│  │  ├─ V1__init_bom_schema.sql
-│  │  └─ V2__material_mirror_tables.sql
-│  ├─ mapper/                            # MyBatis XML（复杂匹配 SQL）
-│  │  ├─ MatchingMapper.xml              # 五级匹配批量 SQL
-│  │  ├─ FilterMapper.xml                # 筛选与排序 SQL
-│  │  └─ EtlMapper.xml                   # 物料镜像同步 SQL
+│  ├─ db/migration/                      # Flyway 迁移脚本（customer_bom 库，仅 Agent 自有表）
+│  │  └─ V1__init_agent_tables.sql       # Agent 自有表（任务编排/审核/历史/L4配置/LLM记录）
+│  ├─ mapper/                            # MyBatis XML（Agent 自有表的复杂查询）
+│  │  ├─ HistoryMatchMapper.xml          # 第 0 级历史匹配查询
+│  │  └─ ReviewMapper.xml                # 审核工作簿相关查询
 │  └─ prompts/                           # LLM Prompt 模板（V3.1：l4_param 和 adjudicate 移至 starter）
 │     ├─ column_mapping/v1.md
 │     └─ explain/v1.md
 ├─ src/test/java/
-│  ├─ matching/                          # 匹配引擎单测 + 集成测试
-│  ├─ normalize/                         # 行整理单测
+│  ├─ client/                            # 现有服务 Client 集成测试（Mock / WireMock）
+│  ├─ enhance/                           # AI 增强层单测
 │  ├─ pipeline/                          # 状态机测试
 │  └─ eval/                              # 评测集回归
 └─ docker/
    ├─ Dockerfile
-   └─ docker-compose.dev.yml             # 本地开发：MySQL + Redis + MinIO + PG(物料源)
+   └─ docker-compose.dev.yml             # 本地开发：MySQL + Redis + MinIO
 ```
 
-### 2.6 双数据源与物料镜像策略
+**V3.2 变更说明（代码结构）**：
 
-BOM 转换涉及两类数据：**平台业务数据**（任务/审核/配置/历史）与**物料主数据**（物料库/AVL/客户信息）。二者权威来源不同：
+| 变更 | 说明 |
+|------|------|
+| ❌ 移除 `parsing/` | 文件解析由现有 SpringBoot BOM 匹配服务完成，Agent 通过 API 调用 |
+| ❌ 移除 `normalize/` | 行整理（合并/拆分/算用量/MPN 归一化）由现有服务完成 |
+| ❌ 移除 `matching/Level1~3` + `MatchOrchestrator` | 确定性匹配由现有服务完成 |
+| ❌ 移除 `rules/`（CandidateFilter/Ranker/MajorAlternateAssigner） | 筛选/排序/主替料由现有服务完成 |
+| ❌ 移除 `etl/` | 不需要物料镜像同步（物料数据在现有服务侧管理） |
+| ❌ 移除 `V2__material_mirror_tables.sql` | 不需要物料镜像表 |
+| ✅ 新增 `client/` | 现有 BOM 匹配服务 REST API Client，包含请求/响应 DTO |
+| ✅ 新增 `enhance/` | Agent 自建的 AI 增强能力（Level 0、Level 4、MPN 增强、交叉校验、风险分级） |
+| ✅ 保留 `pipeline/` | 任务编排是 Agent 核心能力 |
+| ✅ 保留 `review/` | 审核工作簿是 Agent 新增能力 |
+| ✅ 保留 `llm/` | AI 列映射推断、风险说明是 Agent 新增能力 |
+| ✅ 保留 `platform/` | 平台集成逻辑不变 |
+
+### 2.6 数据职责划分（V3.2 重写）
+
+> **V3.2 变更**：由于确定性匹配委托给现有 SpringBoot 服务，Agent 不再需要大规模物料镜像。物料主数据的管理和访问在现有服务侧完成。
+
+BOM 转换涉及两类数据。V3.2 之后，它们分别由不同系统管理：
 
 ```
-┌────────────────────────────┐         ┌──────────────────────────────┐
-│ MySQL: customer_bom        │         │ PostgreSQL: material_master  │
-│ （BOM Agent 自有库）        │  ◄─ETL─ │ （上游物料权威数据源）         │
-│                            │   夜间   │                              │
-│  ── 业务表（Flyway 管理）── │         │  public.*（物料主数据）        │
-│  bom_job                   │         │  bom.*（业务副本）             │
-│  bom_task                  │         └──────────────────────────────┘
-│  bom_match_result          │
-│  bom_match_history         │
-│  bom_column_profile        │
-│  bom_llm_call              │
-│  bom_l4_match_profile      │
-│                            │
-│  ── 物料镜像表（ETL 更新）──│
-│  bom_material_master       │  ← 对应 public.het_material_master
-│  bom_material_avl          │  ← 对应 bom.het_material_avl
-│  bom_customer_info         │  ← 对应 bom.het_customer_info
-│  bom_mpn_index             │  ← 对应 bom.het_mpn_index（或由夜间任务生成）
-│  bom_param_normalized      │  ← 夜间任务从物料描述解析生成
-│  bom_mpn_suffix_rule       │  ← 配置表，手工维护
-│  bom_mfr_alias             │  ← 配置表，手工维护
-└────────────────────────────┘
+┌──────────────────────────────────┐
+│ MySQL: customer_bom              │
+│ （BOM Agent 自有库）              │
+│                                  │
+│  ── Agent 自有表 ──               │
+│  bom_job           任务编排       │
+│  bom_task          任务队列       │
+│  bom_file          上传文件元数据  │
+│  bom_match_history 历史沉淀(L0)   │
+│  bom_column_profile 列映射模板    │
+│  bom_review / bom_review_line    │
+│  bom_llm_call      LLM 调用记录  │
+│  bom_l4_match_profile  L4 策略   │
+│  bom_l4_hint / bom_attr_unit_pair│
+│  bom_value_alias / bom_mpn_suffix│
+│  bom_mfr_alias                   │
+│  bom_param_extraction L4 结果    │
+│  bom_match_result  Agent增强结果  │
+│                                  │
+│  ★ 无物料镜像表                   │
+└──────────────────────────────────┘
+
+┌──────────────────────────────────┐
+│ 现有 SpringBoot BOM 匹配服务     │
+│ （自有数据库，MySQL）             │
+│                                  │
+│  物料主数据 / MPN 索引 / AVL     │
+│  客户信息 / 编码映射 / 客户模板   │
+│  早期 BOM 表（bm_het_early_bom） │
+│  ★ Agent 通过 REST API 访问      │
+└──────────────────────────────────┘
 ```
 
 **设计要点**：
 
-1. **匹配 SQL 在单一 MySQL 库内执行**——所有五级匹配涉及的 JOIN 都在 `customer_bom` 库内完成，不存在跨数据库查询。这是选择镜像方案而非双 DataSource 方案的核心原因：匹配引擎的 SQL 涉及多表 JOIN + 子查询 + 聚合，跨库执行不可行；
-2. **夜间增量同步**——ETL 任务（`MaterialSyncJob`）每夜从 PostgreSQL 增量拉取变更（按 `updated_at` 过滤），写入 MySQL 镜像表。同步窗口外物料数据有最多 24 小时延迟，这与现有系统（`bom.*` 本身就是业务副本、非实时）一致；
-3. **镜像表不走租户过滤**——物料是全平台共享数据，加入 `TENANT_IGNORED_TABLES`；
-4. **镜像表由 Flyway 建表、ETL 更新**——DDL 受版本管理，数据由同步任务负责。首次部署时执行全量同步；
-5. **上游 PostgreSQL 只读、不改结构**——BOM Agent 对物料库只有 SELECT 权限，不创建索引、不建视图、不改表。需要的派生结构（如 MPN 归一化索引）在 MySQL 侧的镜像表上建；
-6. **降级策略**——ETL 失败时任务自动重试（指数退避），连续失败 3 次后告警但不阻塞业务（使用昨日数据继续匹配）。镜像表的 `sync_watermark` 列记录最后成功同步时间，API 层在响应头中返回数据新鲜度。
+1. **Agent 不直接访问物料数据**——确定性匹配所需的物料主数据、MPN 索引、AVL、客户信息等全部在现有 SpringBoot 服务侧管理。Agent 通过 REST API 获取匹配结果和未匹配行，不需要自己查询物料表；
+2. **Agent 自有库只存编排和增强数据**——`customer_bom` 库只包含 Agent 新增能力所需的表（任务编排、审核工作簿、历史沉淀、L4 配置、LLM 记录）。表数量从 V3.0 的 ~26 张减少到 ~16 张；
+3. **L4 参数匹配的物料数据访问**——待定方案：(a) 现有服务扩展 API 提供"按分类+参数查询候选物料"的能力（优选），或 (b) Agent 侧少量镜像 `material_param_norm`（L4 参数匹配专用）。最终方案取决于接口契约设计（§2.9）；
+4. **业务表仍走租户隔离**——`bom_job`、`bom_match_history` 等带 `tenant_id` 列，`TenantLineInnerInterceptor` 自动过滤；L4 配置表（`bom_l4_match_profile`）全局共享，加入 `TENANT_IGNORED_TABLES`；
+5. **与现有服务的数据归属原则**——"`bom` schema 是业务库的同步副本，Agent 只读；业务主数据的写入一律经过 SpringBoot API"（继承自可行性评估 §数据归属原则）。
 
 ### 2.7 与 customer_work 现有模块的交互
 
 | 交互方 | 交互方式 | 内容 |
 |--------|---------|------|
-| `customer-work-starter` | Maven 依赖（编译期） | Sa-Token 自动装配、`TenantLineInnerInterceptor`、`ChatModelFactory`、`AgentCallTimingMiddleware`、`AttachmentFileStorage`（MinIO）、`WindowCounter`（限流）、Store SPI、`RuntimeWorkDir` |
+| **现有 SpringBoot BOM 匹配服务** | **REST API（运行时）** | **★ V3.2 核心交互——确定性处理全流程委托**：文件上传与解析、模板列映射检测、触发确定性匹配（Level 1~3）、获取匹配结果与未匹配行、补充 Agent 增强匹配结果、早期 BOM 回写、编码映射回写。接口契约见 §2.9 |
+| `customer-work-starter` | Maven 依赖（编译期） | Sa-Token 自动装配、`TenantLineInnerInterceptor`、`ChatModelFactory`、`AgentCallTimingMiddleware`、`AttachmentFileStorage`（MinIO）、`WindowCounter`（限流）、Store SPI、`RuntimeWorkDir`、**`MaterialClassifier`（L4 参数匹配）** |
 | `customer-admin-server` | HTTP API（运行时） | Agent 注册/注销、发布状态查询、配置下发确认（ACK）、评测触发/结果回写、Token 用量上报 |
 | `customer-admin-server` | 跨库门面（运行时） | admin 读取 `customer_bom` 库中的任务统计、匹配率分布、成本聚合，用于运维看板。走 `CustomerWorkFacade` 模式（惰性建池/探测/迁移/销毁关池） |
 | `customer-admin-web` | Vue Router 子路由 | BOM 管理页面作为 admin 前端的路由模块，共享 Element Plus 组件库、鉴权拦截器、租户切换 |
@@ -436,6 +469,179 @@ BOM 转换涉及两类数据：**平台业务数据**（任务/审核/配置/历
 | `CrossTenantOperations` | ETL 同步、运维查询 | 有意的跨租户操作走白名单 |
 | Store SPI 模式 | 审核记录、匹配历史的持久化走贫血 DO + BaseMapper + Mapper XML | 与 starter 已有 8 次套用的模式一致 |
 | `RuntimeWorkDir` | LLM 临时文件、Excel 处理中间文件 | 不落项目目录，统一走 `${java.io.tmpdir}/customer-work/` |
+
+### 2.9 现有 SpringBoot BOM 匹配服务 API 契约草案（V3.2 新增）
+
+> **状态**：本节为草案，需要与业务方联合设计。现有服务目前是面向前端页面的 CRUD 接口（如 `POST /odmbom/bmOdmCustomerBom/add`），需要为 Agent 调用场景封装新的批量处理接口。
+
+#### 2.9.1 现有服务已有能力（需封装为 API）
+
+根据 `BOM转换实现说明.html` 和 `BOM转换模型说明文档.md`，现有 SpringBoot 服务已实现以下能力：
+
+| 能力 | 现有实现方式 | Agent 调用需求 |
+|------|-------------|---------------|
+| **文件解析** | 上传 Excel → 解析 sheet、表头、数据行 → 存入 `bm_customer_bom_list` | Agent 上传文件后需获取解析结果（sheet 列表、表头候选、预览行） |
+| **模板列映射** | 根据 `bm_customer_template` 匹配客户模板，将客户列映射到标准字段 | Agent 需检测匹配的模板并获取映射结果；非标模板时 Agent 用 LLM 推断 |
+| **行整理** | 合并（同位号多 MPN 并集）、拆分（按 MPN 组 + 单元格换行）、算用量（位号计数/区间展开） | Agent 不自建行整理逻辑，全部委托 |
+| **第 1 级 编码映射** | 查询 `bm_ctoh_item_mapping` 表，客户料号 → 公司料号 | 委托 |
+| **第 2 级 MPN 匹配** | MPN + 制造商 → 物料库匹配（含欧亚 MPN 转换） | 委托 |
+| **第 3 级 AVL/AML** | MPN → AVL 表 → 物料 | 委托 |
+| **筛选** | 状态筛选（CA/AP）、事业部前缀、客供料前缀、LOA 标识、物料等级、品牌一致 | 委托 |
+| **主替料分配** | 优选标识 + AVL 等级 → 主料/替料1~3 | 委托 |
+| **早期 BOM 写入** | 匹配结果写入 `bm_het_early_bom` | Agent 确认后通过 API 触发回写 |
+
+#### 2.9.2 API 接口契约草案
+
+以下接口需要在现有 SpringBoot 服务中新建（或从现有 Controller 重构）：
+
+**A. 文件上传与解析**
+
+```
+POST /api/bom-service/convert/upload
+Content-Type: multipart/form-data
+
+Request:
+  - file: Excel 文件（xlsx/xls/csv）
+  - customerCode: 客户编码
+  - dept: 事业部（可选）
+
+Response: {
+  "fileId": "uuid",
+  "sheets": [
+    { "index": 0, "name": "Sheet1", "rowCount": 500 }
+  ],
+  "headerCandidates": [
+    { "sheetIndex": 0, "headerRow": 2, "columns": ["客户物料编码", "描述", ...], "confidence": 0.95 }
+  ],
+  "previewRows": [ ... ]  // 前 5 行预览
+}
+```
+
+**B. 模板检测与列映射**
+
+```
+POST /api/bom-service/convert/detect-template
+Request: { "fileId": "uuid", "customerCode": "CUST001", "sheetIndex": 0, "headerRow": 2 }
+
+Response: {
+  "templateId": "uuid" | null,       // null 表示无匹配模板，Agent 需 LLM 推断
+  "templateName": "客户A-标准模板",
+  "mapping": {
+    "客户物料编码": "cust_material_no",
+    "描述/规格": "description",
+    "位号": "tag_num",
+    ...
+  },
+  "unmappedColumns": ["备注", "交期"],  // 未映射的列（extra）
+  "confidence": 0.98
+}
+```
+
+**C. 触发确定性匹配**
+
+```
+POST /api/bom-service/convert/execute
+Request: {
+  "fileId": "uuid",
+  "customerCode": "CUST001",
+  "sheetIndex": 0,
+  "headerRow": 2,
+  "columnMapping": { ... },           // 列映射（来自模板检测或 Agent LLM 推断）
+  "options": {
+    "dept": "汽车电子",               // 事业部（影响料号前缀筛选）
+    "materialStatus": ["CA", "AP"],   // 物料状态筛选
+    "excludeCustomerSupply": true,    // 排除客供料
+    "excludeLoa": true,               // LOA 筛选
+    "amlMatchBrand": true             // AVL 品牌一致
+  }
+}
+
+Response: { "jobId": "uuid" }         // 异步任务 ID
+```
+
+**D. 查询匹配状态与结果**
+
+```
+GET /api/bom-service/convert/{jobId}/status
+Response: {
+  "status": "RUNNING" | "COMPLETED" | "FAILED",
+  "progress": { "step": "MATCHING_L2", "percent": 65 },
+  "startTime": "2026-11-28T10:00:00Z",
+  "elapsedMs": 12000
+}
+
+GET /api/bom-service/convert/{jobId}/result
+Response: {
+  "totalRows": 500,
+  "matchedRows": 350,
+  "unmatchedRows": 150,
+  "stats": {
+    "level1_hit": 100,  "level2_hit": 180,  "level3_hit": 70,
+    "filtered_out": 20
+  },
+  "matchedItems": [ ... ],            // 已匹配行（含主替料分配结果）
+  "unmatchedItems": [ ... ]            // 未匹配行（供 Agent 做 Level 0/4）
+}
+```
+
+**E. Agent 补充匹配结果**
+
+```
+POST /api/bom-service/convert/{jobId}/supplement
+Request: {
+  "supplements": [
+    {
+      "rowId": "uuid",                // 原始行标识
+      "matchLevel": "L0_HISTORY" | "L4_PARAM",
+      "candidates": [
+        { "materialCode": "20001234", "mpn": "ABC123", "confidence": 0.92, "source": "history_match" }
+      ]
+    }
+  ],
+  "applyFiltering": true              // 是否对补充候选执行筛选+主替料
+}
+
+Response: {
+  "processed": 150,
+  "filtered": 30,
+  "finalMatched": 120
+}
+```
+
+**F. 早期 BOM 回写**
+
+```
+POST /api/bom-service/early-bom/write
+Request: {
+  "jobId": "uuid",
+  "confirm": true,                    // 人工审核确认后触发
+  "reviewId": "uuid"                  // Agent 审核记录 ID（可追溯）
+}
+
+Response: { "earlyBomId": "uuid", "rowsWritten": 450 }
+```
+
+**G. 编码映射回写**
+
+```
+POST /api/bom-service/mapping/write
+Request: {
+  "mappings": [
+    { "customerCode": "CUST001", "custMaterialNo": "ABC-123", "materialCode": "20001234", "source": "agent_review" }
+  ]
+}
+
+Response: { "written": 5 }
+```
+
+#### 2.9.3 契约设计说明
+
+1. **命名空间**：所有 Agent 调用接口统一放在 `/api/bom-service/` 路径下，与现有面向前端的 `/odmbom/` 路径分离；
+2. **认证**：Agent 调用使用内部服务间认证（Service Token 或共享 Sa-Token），不走用户登录态；
+3. **异步模式**：`execute` 触发确定性匹配后返回 `jobId`，Agent 轮询 `status` 或通过回调通知获知完成；
+4. **幂等性**：`supplement` 和 `write` 接口需支持幂等重试（基于 `jobId` + `rowId` 去重）；
+5. **MCP 封装**：上述 REST API 可进一步封装为 MCP 工具，使 Agent 以工具调用方式访问（可选，不影响基本功能）；
+6. **接口契约是前置依赖**：这些 API 需要在现有 SpringBoot 服务中实现，是 BOM Agent 能力的前置条件。建议作为独立工作项（P-API），与 Agent P0 骨架并行推进。
 
 ---
 
