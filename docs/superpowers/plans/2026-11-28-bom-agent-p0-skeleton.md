@@ -1,4 +1,12 @@
-# BOM 转换 Agent P0 骨架 实施计划
+# ~~BOM 转换 Agent P0 骨架 实施计划~~
+
+> **⚠️ 已废弃（V1）**：本计划基于错误的架构假设（Agent 自建匹配引擎 + 物料镜像表）。V3.2 架构修正后确认 Agent 是编排器。
+>
+> **替代方案**：`docs/superpowers/plans/2026-11-28-bom-agent-p0-skeleton-v2.md`
+
+---
+
+# （以下为原 V1 计划内容，仅供参考，不应执行）
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

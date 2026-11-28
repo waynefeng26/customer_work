@@ -1,4 +1,17 @@
-# BOM 转换 Agent P1 文件解析与行整理 实施计划
+# ~~BOM 转换 Agent P1 文件解析与行整理 实施计划~~
+
+> **⚠️ 已废弃**：本计划基于错误的架构假设（Agent 自建匹配引擎）。V3.2 架构修正后确认：文件解析、行整理、确定性匹配（Level 1~3）均由**现有 SpringBoot BOM 匹配服务**提供，Agent 通过 REST API 调用。
+>
+> **替代方案**：P1 修正为"编排 MVP"——实现任务状态机 + 调用现有服务完成确定性匹配 + 返回结果。待新的 P1-V2 计划生成。
+>
+> 相关文档：
+> - 架构修正：`BomConversion/BOM转换Agent详细设计.md` V3.2（§2.2、§2.5、§2.6、§2.9）
+> - 修订后 P0：`docs/superpowers/plans/2026-11-28-bom-agent-p0-skeleton-v2.md`
+> - 修订后实施规格：`docs/superpowers/specs/2026-11-28-bom-agent-implementation-design.md` V2
+
+---
+
+# （以下为原计划内容，仅供参考，不应执行）
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
