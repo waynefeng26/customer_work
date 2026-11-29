@@ -41,6 +41,15 @@ class BomAgentApplicationTest {
     }
 
     @Test
+    void tenantWiring_isActiveByDefault() {
+        // bom.tenant.enabled 默认 true：SQL 租户拦截器已装配，则请求入口写租户 + Reactor 传播也必须装配，
+        // 否则每个请求都会缺租户上下文而 fail-closed
+        assertNotNull(ctx.getBean(com.richard.fyoung.bom.config.BomTenantWebConfig.class));
+        assertNotNull(ctx.getBean(com.richard.fyoung.bom.tenant.BomTenantResolver.class));
+        assertNotNull(ctx.getBean(com.richard.fyoung.bom.api.SseDemoController.class));
+    }
+
+    @Test
     void bomProperties_boundFromApplicationYml() {
         BomProperties p = ctx.getBean(BomProperties.class);
         assertEquals(60, p.getServiceTimeoutSeconds());
