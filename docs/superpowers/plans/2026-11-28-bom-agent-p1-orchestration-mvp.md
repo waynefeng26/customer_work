@@ -726,7 +726,10 @@ git commit -m "feat(bom): P1-T3 Worker 调度器 — BomWorkerScheduler + 轮询
 
 ---
 
-### Task 4: BomServiceClient 实现
+### Task 4: BomServiceClient 实现 ★ V3 对齐真实接口
+
+> **V3 变更**：匹配服务实际为**单一接口**（`POST /bmcustomerbom/bmCustomerBom/add`），不存在分离的 upload/detect/execute 端点。
+> P1 实现 `createCustomerBom`（触发匹配）、`getConvertStatus`（轮询状态）、`getEarlyBomList`（拉取结果）三个核心方法。
 
 **Files:**
 - Modify: `customer-bom-server/src/main/java/com/richard/fyoung/bom/client/BomServiceClient.java` (替换 UnsupportedOperationException)
@@ -734,10 +737,11 @@ git commit -m "feat(bom): P1-T3 Worker 调度器 — BomWorkerScheduler + 轮询
 - Test: `customer-bom-server/src/test/java/com/richard/fyoung/bom/client/BomServiceClientTest.java`
 
 **Interfaces:**
-- Consumes: `bomServiceRestTemplate` (P0 Task 2), 现有服务 API（§2.9 契约）
-- Produces: `BomServiceClient` 实现——P1 实现 `uploadFile`、`detectTemplate`、`executeConvert`、`getConvertStatus`、`getConvertResult` 五个方法
+- Consumes: `bomServiceRestTemplate` (P0 Task 2), 现有服务已有接口（见设计文档 §2.9）
+- Produces: `BomServiceClient` 实现——P1 实现 `createCustomerBom`、`getConvertStatus`、`getEarlyBomList` 三个方法
 
 > **注意**：P1 不实现 `supplementResult`（P3/P4 使用）和 `writeEarlyBom`/`writeMapping`（P6 使用）。
+> **无需 P-API 并行工作项**：现有匹配服务接口已可用，直接调用。
 
 - [ ] **Step 1: 创建 BomServiceException**
 
@@ -769,328 +773,127 @@ public class BomServiceException extends RuntimeException {
 }
 ```
 
-- [ ] **Step 2: 实现 BomServiceClient**
+- [ ] **Step 2: 实现 BomServiceClient（对齐真实接口）**
 
 替换 P0 骨架中的 `UnsupportedOperationException`：
 
 ```java
-package com.richard.fyoung.bom.client;
-
-import com.richard.fyoung.bom.client.dto.*;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.core.io.ByteArrayResource;
-import org.springframework.http.*;
-import org.springframework.stereotype.Component;
-import org.springframework.util.LinkedMultiValueMap;
-import org.springframework.util.MultiValueMap;
-import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.HttpServerErrorException;
-import org.springframework.web.client.RestTemplate;
-import org.springframework.web.multipart.MultipartFile;
-
-import java.io.IOException;
-import java.util.Map;
-
-/**
- * 现有 SpringBoot BOM 匹配服务 REST API Client。
- * <p>封装对现有服务的全部 HTTP 调用（见设计文档 §2.9 契约草案）。</p>
- */
 @Slf4j
 @Component
 public class BomServiceClient {
 
     private final RestTemplate restTemplate;
+    private final BomProperties bomProperties;
 
-    public BomServiceClient(@Qualifier("bomServiceRestTemplate") RestTemplate restTemplate) {
+    public BomServiceClient(@Qualifier("bomServiceRestTemplate") RestTemplate restTemplate,
+                            BomProperties bomProperties) {
         this.restTemplate = restTemplate;
-    }
-
-    private static final String BASE_PATH = "/api/bom-service";
-
-    /**
-     * A. 上传文件到现有服务，获取解析结果。
-     */
-    public ConvertUploadResponse uploadFile(byte[] fileBytes, String fileName,
-                                            String customerCode, String dept) {
-        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
-        body.add("file", new ByteArrayResource(fileBytes) {
-            @Override public String getFilename() { return fileName; }
-        });
-        body.add("customerCode", customerCode);
-        if (dept != null) body.add("dept", dept);
-
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
-
-        return exchange(BASE_PATH + "/convert/upload",
-            HttpMethod.POST,
-            new HttpEntity<>(body, headers),
-            ConvertUploadResponse.class);
+        this.bomProperties = bomProperties;
     }
 
     /**
-     * B. 检测匹配的客户转换模板。
+     * 触发 BOM 转换匹配（单接口完成全流程）。
+     * 对应：POST /bmcustomerbom/bmCustomerBom/add
+     * @return BOM 记录 ID（从 response header 或返回体解析，用于后续轮询）
      */
-    public TemplateDetectResponse detectTemplate(String fileId, String customerCode,
-                                                  int sheetIndex, int headerRow) {
-        TemplateDetectRequest req = new TemplateDetectRequest();
-        req.setFileId(fileId);
-        req.setCustomerCode(customerCode);
-        req.setSheetIndex(sheetIndex);
-        req.setHeaderRow(headerRow);
-
-        return exchange(BASE_PATH + "/convert/detect-template",
-            HttpMethod.POST,
-            new HttpEntity<>(req),
-            TemplateDetectResponse.class);
+    public String createCustomerBom(CreateBomRequest request) {
+        // 确保固定模板 ID
+        if (request.getTransformTemplateId() == null) {
+            request.setTransformTemplateId(bomProperties.getTransformTemplateId());
+        }
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(
+                "/bmcustomerbom/bmCustomerBom/add",
+                HttpMethod.POST,
+                new HttpEntity<>(request),
+                Map.class);
+            // 从返回体解析 bom ID（需与匹配服务确认返回格式）
+            Map<String, Object> body = response.getBody();
+            // TODO: 实际返回格式需要测试确认，可能是 result.id 或直接 message
+            return body != null ? String.valueOf(body.getOrDefault("result", "")) : "";
+        } catch (HttpClientErrorException | HttpServerErrorException e) {
+            throw new BomServiceException("createCustomerBom failed: " + e.getStatusCode(),
+                e.getStatusCode().value(), e.getResponseBodyAsString());
+        }
     }
 
     /**
-     * C. 触发确定性匹配（Level 1~3 + 筛选 + 主替料），返回异步 jobId。
+     * 查询转换状态。
+     * 对应：GET /bmcustomerbom/bmCustomerBom/queryById?id={bomId}
+     * transformHrtBom: 0=完成, 1=转换中, 2=失败
      */
-    public String executeConvert(ConvertExecuteRequest request) {
-        @SuppressWarnings("unchecked")
-        Map<String, String> result = exchange(BASE_PATH + "/convert/execute",
-            HttpMethod.POST,
-            new HttpEntity<>(request),
-            Map.class);
-        return result.get("jobId");
+    public BomStatusResponse getConvertStatus(String bomId) {
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(
+                "/bmcustomerbom/bmCustomerBom/queryById?id={bomId}",
+                HttpMethod.GET, null, Map.class, bomId);
+            // 解析 JeecgBoot Result<BmCustomerBom> 结构
+            Map<String, Object> body = response.getBody();
+            // TODO: 使用 ObjectMapper 解析 result 字段为 BomStatusResponse
+            return parseBomStatusFromResult(body);
+        } catch (HttpClientErrorException | HttpServerErrorException e) {
+            throw new BomServiceException("getConvertStatus failed: " + e.getStatusCode(),
+                e.getStatusCode().value(), e.getResponseBodyAsString());
+        }
     }
 
     /**
-     * D1. 查询确定性匹配状态。
+     * 分页查询匹配结果（已匹配+未匹配行）。
+     * 对应：GET /bom/bmHetEarlyBom/list
+     * 必填参数：custNo, importNo（从 BomStatusResponse 获取）
      */
-    public ConvertStatusResponse getConvertStatus(String extJobId) {
-        return exchange(BASE_PATH + "/convert/" + extJobId + "/status",
-            HttpMethod.GET,
-            null,
-            ConvertStatusResponse.class);
+    public EarlyBomPageResponse getEarlyBomList(EarlyBomQuery query) {
+        try {
+            String url = String.format(
+                "/bom/bmHetEarlyBom/list?custNo=%s&importNo=%s&pageNo=%d&pageSize=%d",
+                query.getCustNo(), query.getImportNo(), query.getPageNo(), query.getPageSize());
+            if (query.getStatus() != null) url += "&status=" + query.getStatus();
+            if (query.getMajor() != null) url += "&major=" + query.getMajor();
+
+            return restTemplate.exchange(url, HttpMethod.GET, null,
+                EarlyBomPageResponse.class).getBody();
+        } catch (HttpClientErrorException | HttpServerErrorException e) {
+            throw new BomServiceException("getEarlyBomList failed: " + e.getStatusCode(),
+                e.getStatusCode().value(), e.getResponseBodyAsString());
+        }
     }
 
-    /**
-     * D2. 获取确定性匹配结果（已匹配 + 未匹配行）。
-     */
-    public ConvertResultResponse getConvertResult(String extJobId) {
-        return exchange(BASE_PATH + "/convert/" + extJobId + "/result",
-            HttpMethod.GET,
-            null,
-            ConvertResultResponse.class);
-    }
-
-    /**
-     * E. 补充 Agent 增强匹配结果（P3/P4 实现，P1 保留骨架）。
-     */
-    public Map<String, Object> supplementResult(String extJobId, SupplementRequest request) {
+    /** Agent 补充增强结果（P3/P4 实现） */
+    public Map<String, Object> supplementResult(String bomId, SupplementRequest request) {
         throw new UnsupportedOperationException("supplementResult: P3/P4 阶段实现");
     }
 
-    /**
-     * F. 回写最终确认的早期 BOM（P6 实现）。
-     */
-    public Map<String, Object> writeEarlyBom(String extJobId, String reviewId) {
+    /** 回写最终确认的早期 BOM（P6 实现） */
+    public Map<String, Object> writeEarlyBom(String bomId, String reviewId) {
         throw new UnsupportedOperationException("writeEarlyBom: P6 阶段实现");
     }
 
-    /**
-     * G. 回写编码映射（P6 实现）。
-     */
+    /** 回写编码映射（P6 实现） */
     public Map<String, Object> writeMapping(Map<String, Object> mappings) {
         throw new UnsupportedOperationException("writeMapping: P6 阶段实现");
     }
 
-    /**
-     * 通用 HTTP 调用封装，含错误处理。
-     */
-    private <T> T exchange(String url, HttpMethod method, HttpEntity<?> entity, Class<T> responseType) {
-        try {
-            log.debug("BomService call: {} {}", method, url);
-            ResponseEntity<T> response = restTemplate.exchange(url, method, entity, responseType);
-            return response.getBody();
-        } catch (HttpClientErrorException | HttpServerErrorException e) {
-            log.error("BomService error: {} {} → {} {}",
-                method, url, e.getStatusCode(), e.getResponseBodyAsString());
-            throw new BomServiceException(
-                String.format("BomService %s %s failed: %s", method, url, e.getStatusCode()),
-                e.getStatusCode().value(),
-                e.getResponseBodyAsString());
-        } catch (Exception e) {
-            log.error("BomService connection error: {} {}", method, url, e);
-            throw new BomServiceException(
-                String.format("BomService %s %s connection failed", method, url), e);
-        }
+    private BomStatusResponse parseBomStatusFromResult(Map<String, Object> body) {
+        // TODO: ObjectMapper 解析 result 字段
+        throw new UnsupportedOperationException("parseBomStatusFromResult: 需要实际联调确认格式");
     }
 }
 ```
 
-- [ ] **Step 3: 补充缺少的 DTO**
-
-创建 `TemplateDetectRequest.java` 和 `ConvertStatusResponse.java`：
+- [ ] **Step 3: WireMock 集成测试**
 
 ```java
-package com.richard.fyoung.bom.client.dto;
-
-import lombok.Data;
-
-@Data
-public class TemplateDetectRequest {
-    private String fileId;
-    private String customerCode;
-    private int sheetIndex;
-    private int headerRow;
-}
+// 测试用例需更新为真实接口路径：
+// - stubFor(post("/bmcustomerbom/bmCustomerBom/add"))
+// - stubFor(get(urlPathMatching("/bmcustomerbom/bmCustomerBom/queryById.*")))
+// - stubFor(get(urlPathMatching("/bom/bmHetEarlyBom/list.*")))
+// 返回体为 JeecgBoot Result<T> 格式: { "success": true, "result": {...} }
 ```
 
-```java
-package com.richard.fyoung.bom.client.dto;
-
-import lombok.Data;
-import java.util.Map;
-
-@Data
-public class ConvertStatusResponse {
-    private String status;
-    private Map<String, Object> progress;
-    private String startTime;
-    private long elapsedMs;
-
-    public boolean isCompleted() { return "COMPLETED".equals(status); }
-    public boolean isFailed() { return "FAILED".equals(status); }
-    public boolean isRunning() { return "RUNNING".equals(status); }
-}
-```
-
-- [ ] **Step 4: WireMock 集成测试**
-
-在 `pom.xml` 添加 WireMock 测试依赖：
-
-```xml
-<dependency>
-    <groupId>org.wiremock</groupId>
-    <artifactId>wiremock-standalone</artifactId>
-    <version>3.9.1</version>
-    <scope>test</scope>
-</dependency>
-```
-
-创建测试：
-
-```java
-package com.richard.fyoung.bom.client;
-
-import com.github.tomakehurst.wiremock.WireMockServer;
-import com.github.tomakehurst.wiremock.client.WireMock;
-import com.richard.fyoung.bom.client.dto.*;
-import org.junit.jupiter.api.*;
-import org.springframework.boot.web.client.RestTemplateBuilder;
-import org.springframework.web.client.RestTemplate;
-
-import static com.github.tomakehurst.wiremock.client.WireMock.*;
-import static org.junit.jupiter.api.Assertions.*;
-
-class BomServiceClientTest {
-
-    private static WireMockServer wireMock;
-    private BomServiceClient client;
-
-    @BeforeAll
-    static void startServer() {
-        wireMock = new WireMockServer(0); // random port
-        wireMock.start();
-        WireMock.configureFor(wireMock.port());
-    }
-
-    @AfterAll
-    static void stopServer() {
-        wireMock.stop();
-    }
-
-    @BeforeEach
-    void setup() {
-        RestTemplate restTemplate = new RestTemplateBuilder()
-            .rootUri("http://localhost:" + wireMock.port())
-            .build();
-        client = new BomServiceClient(restTemplate);
-        wireMock.resetAll();
-    }
-
-    @Test
-    void detectTemplate_success() {
-        stubFor(post(urlEqualTo("/api/bom-service/convert/detect-template"))
-            .willReturn(okJson("""
-                {
-                    "templateId": "tpl-001",
-                    "templateName": "客户A-标准模板",
-                    "mapping": {"客户物料编码": "cust_material_no", "描述": "description"},
-                    "unmappedColumns": ["备注"],
-                    "confidence": 0.95
-                }
-                """)));
-
-        TemplateDetectResponse resp = client.detectTemplate("file-001", "CUST001", 0, 2);
-        assertEquals("tpl-001", resp.getTemplateId());
-        assertEquals(0.95, resp.getConfidence());
-        assertTrue(resp.getMapping().containsKey("客户物料编码"));
-    }
-
-    @Test
-    void executeConvert_success() {
-        stubFor(post(urlEqualTo("/api/bom-service/convert/execute"))
-            .willReturn(okJson("""
-                {"jobId": "ext-job-001"}
-                """)));
-
-        ConvertExecuteRequest req = new ConvertExecuteRequest();
-        req.setFileId("file-001");
-        req.setCustomerCode("CUST001");
-        String extJobId = client.executeConvert(req);
-        assertEquals("ext-job-001", extJobId);
-    }
-
-    @Test
-    void getConvertStatus_completed() {
-        stubFor(get(urlEqualTo("/api/bom-service/convert/ext-job-001/status"))
-            .willReturn(okJson("""
-                {"status": "COMPLETED", "progress": {"step": "DONE", "percent": 100}, "elapsedMs": 5000}
-                """)));
-
-        ConvertStatusResponse resp = client.getConvertStatus("ext-job-001");
-        assertTrue(resp.isCompleted());
-    }
-
-    @Test
-    void getConvertResult_withUnmatched() {
-        stubFor(get(urlEqualTo("/api/bom-service/convert/ext-job-001/result"))
-            .willReturn(okJson("""
-                {
-                    "totalRows": 100, "matchedRows": 80, "unmatchedRows": 20,
-                    "stats": {"level1_hit": 30, "level2_hit": 40, "level3_hit": 10},
-                    "matchedItems": [],
-                    "unmatchedItems": [{"rowId": "r-1", "custMaterialNo": "ABC"}]
-                }
-                """)));
-
-        ConvertResultResponse resp = client.getConvertResult("ext-job-001");
-        assertEquals(100, resp.getTotalRows());
-        assertEquals(20, resp.getUnmatchedRows());
-        assertFalse(resp.getUnmatchedItems().isEmpty());
-    }
-
-    @Test
-    void serverError_throwsBomServiceException() {
-        stubFor(post(urlEqualTo("/api/bom-service/convert/execute"))
-            .willReturn(serverError().withBody("internal error")));
-
-        ConvertExecuteRequest req = new ConvertExecuteRequest();
-        assertThrows(BomServiceException.class, () -> client.executeConvert(req));
-    }
-}
-```
-
-- [ ] **Step 5: 提交**
+- [ ] **Step 4: 提交**
 
 ```bash
-git commit -m "feat(bom): P1-T4 BomServiceClient 实现 — upload/detect/execute/status/result + WireMock 测试"
+git commit -m "feat(bom): P1-T4 BomServiceClient 对齐真实接口 — createCustomerBom/getConvertStatus/getEarlyBomList"
 ```
 
 ---
@@ -1282,31 +1085,41 @@ git commit -m "feat(bom): P1-T5 文件上传与任务创建 — BomJobService + 
 
 ---
 
-### Task 6: PARSING 步骤处理器（上传 + 检测模板）
+### Task 6: PARSING 步骤处理器（格式转换 + 触发匹配） ★ V3 重写
+
+> **V3 变更**：匹配服务不提供单独的 upload/detect 接口。PARSING 步骤职责调整为：
+> 1. 读取源文件 → `ExcelConvertService.parseHeaders()` 解析列头
+> 2. `ExcelConvertService.inferColumnMapping()` 推断映射（或历史 profile 命中）
+> 3. 用户确认映射后 → `ExcelConvertService.convert()` 生成标准模板 Excel
+> 4. 上传标准 Excel 到 MinIO 获取 URL
+> 5. 调用 `BomServiceClient.createCustomerBom()` 触发匹配
 
 **Files:**
 - Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/pipeline/steps/ParsingStepHandler.java`
 - Test: `customer-bom-server/src/test/java/com/richard/fyoung/bom/pipeline/steps/ParsingStepHandlerTest.java`
 
 **Interfaces:**
-- Consumes: `BomServiceClient` (Task 4), `BomJobMapper`, `BomFileMapper`
-- Produces: `parsingStepHandler` Bean — PARSING 步骤：上传文件到现有服务 + 检测模板 → 转为 MAPPING
+- Consumes: `ExcelConvertService` (P0 Task 7), `BomServiceClient` (Task 4), `BomJobMapper`, `BomFileMapper`
+- Produces: `parsingStepHandler` Bean — PARSING 步骤：格式转换 + 触发匹配 → 转为 MAPPING → MAPPING_PENDING
 
-> **编排器逻辑**：PARSING 步骤合并了"上传到现有服务"和"检测模板"两个调用。
-> 1. 读取 MinIO 中的源文件
-> 2. 调用 `BomServiceClient.uploadFile()` 上传到现有服务
-> 3. 调用 `BomServiceClient.detectTemplate()` 检测模板
-> 4. 把现有服务的 fileId 和模板检测结果写入 bom_job
+> **编排器逻辑**：PARSING 步骤的核心是 Agent 自建的**格式转换**，然后触发匹配服务。
+> 1. 从 MinIO 读取客户原始 Excel
+> 2. 调用 `ExcelConvertService.parseHeaders()` 解析 sheet 和列头
+> 3. 调用 `ExcelConvertService.inferColumnMapping()` 推断列映射
+> 4. 结果写入 bom_job → 进入 MAPPING_PENDING 等待用户确认
+> 5. 用户确认后 → `ExcelConvertService.convert()` 生成标准 Excel
+> 6. 上传标准 Excel 到 MinIO → 获取 fileUrl
+> 7. 调用 `BomServiceClient.createCustomerBom({ importFilePath: fileUrl })` 触发匹配
 
-- [ ] **Step 1: 创建 ParsingStepHandler**
+- [ ] **Step 1: 创建 ParsingStepHandler（V3 对齐真实接口）**
 
 ```java
 package com.richard.fyoung.bom.pipeline.steps;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.richard.fyoung.bom.client.BomServiceClient;
-import com.richard.fyoung.bom.client.dto.ConvertUploadResponse;
-import com.richard.fyoung.bom.client.dto.TemplateDetectResponse;
+import com.richard.fyoung.bom.convert.ExcelConvertService;
+import com.richard.fyoung.bom.convert.ExcelParseResult;
+import com.richard.fyoung.bom.convert.ColumnMappingResult;
 import com.richard.fyoung.bom.domain.entity.BomFileDO;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.mapper.BomFileMapper;
@@ -1317,26 +1130,29 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.util.Map;
 
 /**
- * PARSING 步骤：上传文件到现有 BOM 匹配服务 + 检测客户模板。
+ * PARSING 步骤：Agent 自建格式转换。
  *
- * <p>编排器视角：
- * 1. 读取 MinIO 中的源文件
- * 2. 调用 BomServiceClient.uploadFile() → 获取 extFileId + sheets + headers
- * 3. 自动选择最优 sheet 和表头行
- * 4. 调用 BomServiceClient.detectTemplate() → 获取模板映射结果
- * 5. 结果写入 bom_job（progress 包含 sheets、headers、模板检测结果）
- * 6. 转为 MAPPING → MAPPING_PENDING</p>
+ * <p>编排器视角（V3 对齐真实接口）：
+ * 1. 从 MinIO 读取客户原始 Excel
+ * 2. ExcelConvertService.parseHeaders() → 获取 sheet 信息 + 候选表头
+ * 3. ExcelConvertService.inferColumnMapping() → 推断列映射（profile/AI）
+ * 4. 结果写入 bom_job → 进入 MAPPING_PENDING 等待用户确认
+ * （用户确认后，由 MappingService 调用 convert + createCustomerBom，详见 Task 7）</p>
+ *
+ * <p>注意：匹配服务不提供单独的 upload/detect 接口，
+ * 格式转换在 Agent 侧完成，匹配服务只接收标准格式 Excel URL。</p>
  */
 @Slf4j
 @Component("parsingStepHandler")
 @RequiredArgsConstructor
 public class ParsingStepHandler implements StepHandler {
 
-    private final BomServiceClient bomServiceClient;
+    private final ExcelConvertService excelConvertService;
     private final BomJobMapper jobMapper;
     private final BomFileMapper fileMapper;
     private final ObjectMapper objectMapper;
@@ -1349,58 +1165,55 @@ public class ParsingStepHandler implements StepHandler {
             BomFileDO file = fileMapper.selectById(job.getSourceFileId());
             if (file == null) return StepResult.failed("源文件记录不存在");
 
-            // TODO: 从 MinIO 读取文件内容
-            // byte[] fileBytes = fileStorage.load(file.getStoragePath());
-            byte[] fileBytes = new byte[0]; // P1 MVP 占位，实际从 MinIO 读取
+            // TODO: 从 MinIO 读取文件流
+            // InputStream excelStream = fileStorage.loadAsStream(file.getStoragePath());
+            InputStream excelStream = InputStream.nullInputStream(); // P1 占位
 
-            // 2. 上传到现有服务
-            ConvertUploadResponse uploadResult = bomServiceClient.uploadFile(
-                fileBytes, file.getOriginalName(), job.getCustomerCode(), job.getOwnerDept());
+            // 2. 解析列头（Agent 自建格式转换层）
+            ExcelParseResult parseResult = excelConvertService.parseHeaders(
+                excelStream, file.getOriginalName());
 
-            String extFileId = uploadResult.getFileId();
-
-            // 3. 自动选择 sheet 和表头行
+            // 3. 自动选择最优 sheet 和表头行
             int sheetIndex = 0;
             int headerRow = 0;
-            if (uploadResult.getHeaderCandidates() != null && !uploadResult.getHeaderCandidates().isEmpty()) {
-                var bestHeader = uploadResult.getHeaderCandidates().stream()
+            if (parseResult.getHeaderCandidates() != null && !parseResult.getHeaderCandidates().isEmpty()) {
+                var bestHeader = parseResult.getHeaderCandidates().stream()
                     .max((a, b) -> Double.compare(a.getConfidence(), b.getConfidence()))
-                    .orElse(uploadResult.getHeaderCandidates().get(0));
+                    .orElse(parseResult.getHeaderCandidates().get(0));
                 sheetIndex = bestHeader.getSheetIndex();
                 headerRow = bestHeader.getHeaderRow();
             }
 
-            // 4. 检测模板
-            TemplateDetectResponse templateResult = bomServiceClient.detectTemplate(
-                extFileId, job.getCustomerCode(), sheetIndex, headerRow);
+            // 4. 推断列映射
+            ColumnMappingResult mappingResult = excelConvertService.inferColumnMapping(
+                parseResult, job.getCustomerCode());
 
             // 5. 写入 job
-            job.setSheetName(uploadResult.getSheets().isEmpty() ? null
-                : uploadResult.getSheets().get(sheetIndex).getName());
+            job.setSheetName(parseResult.getSheets().isEmpty() ? null
+                : parseResult.getSheets().get(sheetIndex).getName());
             job.setHeaderRow(headerRow);
             job.setDataStartRow(headerRow + 1);
 
-            // 存储模板检测结果到 progress
+            // 存储解析和映射结果到 progress
             Map<String, Object> progress = Map.of(
                 "step", "MAPPING",
-                "extFileId", extFileId,
-                "sheets", uploadResult.getSheets(),
-                "headerCandidates", uploadResult.getHeaderCandidates(),
-                "templateDetect", Map.of(
-                    "templateId", templateResult.getTemplateId() != null ? templateResult.getTemplateId() : "",
-                    "templateName", templateResult.getTemplateName() != null ? templateResult.getTemplateName() : "",
-                    "confidence", templateResult.getConfidence()
+                "sheets", parseResult.getSheets(),
+                "headerCandidates", parseResult.getHeaderCandidates(),
+                "columnMapping", Map.of(
+                    "source", mappingResult.getSource().name(),       // PROFILE / AI / MANUAL
+                    "confidence", mappingResult.getConfidence(),
+                    "headerSignature", mappingResult.getHeaderSignature()
                 )
             );
             job.setProgress(objectMapper.writeValueAsString(progress));
 
-            // 如果模板命中，预填列映射
-            if (templateResult.getTemplateId() != null && templateResult.getConfidence() > 0.8) {
-                job.setColumnMapping(objectMapper.writeValueAsString(templateResult.getMapping()));
-                log.info("job {} template matched: {} (confidence={})",
-                    job.getJobUuid(), templateResult.getTemplateName(), templateResult.getConfidence());
+            // 如果映射来源为 PROFILE 且置信度高，预填列映射
+            if (mappingResult.getConfidence() > 0.8 && mappingResult.getMapping() != null) {
+                job.setColumnMapping(objectMapper.writeValueAsString(mappingResult.getMapping()));
+                log.info("job {} column mapping inferred: source={}, confidence={}",
+                    job.getJobUuid(), mappingResult.getSource(), mappingResult.getConfidence());
             } else {
-                log.info("job {} no template matched, need user mapping", job.getJobUuid());
+                log.info("job {} low confidence mapping, need user confirmation", job.getJobUuid());
             }
 
             job.setUpdatedAt(LocalDateTime.now());
@@ -1626,7 +1439,13 @@ git commit -m "feat(bom): P1-T7 列映射确认 — MappingService + MappingCont
 
 ---
 
-### Task 8: MATCHING_DET + ASSEMBLING 步骤处理器（核心编排）
+### Task 8: MATCHING_DET + ASSEMBLING 步骤处理器（核心编排）★ V3 对齐
+
+> **V3 变更**：匹配服务已在 Task 7 / MappingService.confirmMapping() 中由 `createCustomerBom` 触发。
+> MATCHING_DET 步骤职责调整为：**轮询等待匹配完成 → 拉取结果**。
+> - 使用 `getConvertStatus(bomId)` 轮询 `transformHrtBom`（0=完成, 1=转换中, 2=失败）
+> - 使用 `getEarlyBomList(query)` 拉取 `bm_het_early_bom` 分页结果
+> - 不再调用 `executeConvert`（该方法已删除）
 
 **Files:**
 - Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/pipeline/steps/MatchingDetStepHandler.java`
@@ -1636,9 +1455,9 @@ git commit -m "feat(bom): P1-T7 列映射确认 — MappingService + MappingCont
 - Consumes: `BomServiceClient` (Task 4), `BomJobMapper`, `BomMatchResultMapper`
 - Produces: 确定性匹配编排的核心闭环
 
-> **这是 P1 最关键的 Task**：Agent 调用现有服务触发确定性匹配 → 轮询等待 → 拉取结果 → 存储。
+> **这是 P1 最关键的 Task**：轮询匹配服务状态 → 拉取已匹配/未匹配行 → 存储到 Agent 本地。
 
-- [ ] **Step 1: 创建 MatchingDetStepHandler**
+- [ ] **Step 1: 创建 MatchingDetStepHandler（V3 对齐真实接口）**
 
 ```java
 package com.richard.fyoung.bom.pipeline.steps;
@@ -1659,18 +1478,18 @@ import java.time.LocalDateTime;
 import java.util.Map;
 
 /**
- * MATCHING_DET 步骤：调用现有 BOM 匹配服务执行确定性匹配。
+ * MATCHING_DET 步骤：轮询匹配服务状态 + 拉取结果。
  *
- * <p>编排器逻辑：
- * 1. 构造 ConvertExecuteRequest（fileId + mapping + options）
- * 2. 调用 BomServiceClient.executeConvert() → 获取 extJobId
- * 3. 轮询 BomServiceClient.getConvertStatus() 直到完成
- * 4. 调用 BomServiceClient.getConvertResult() → 获取已匹配/未匹配行
- * 5. 存储 extJobId 和结果概要到 bom_job
+ * <p>V3 编排器逻辑（对齐真实接口）：
+ * 前置：匹配服务已由 MappingService.confirmMapping() 通过 createCustomerBom() 触发
+ * 1. 从 job 中读取 bomId（createCustomerBom 返回值）
+ * 2. 轮询 BomServiceClient.getConvertStatus(bomId) → transformHrtBom: 0=完成, 1=转换中, 2=失败
+ * 3. 完成后从 BomStatusResponse 获取 importNo
+ * 4. BomServiceClient.getEarlyBomList({ custNo, importNo }) → 分页拉取 bm_het_early_bom
+ * 5. 按 status 字段区分已匹配(1)/未匹配(0)行，存储统计到 bom_job
  * 6. 成功 → ASSEMBLING</p>
  *
- * <p>超时：由外层 Worker 的步骤超时机制控制（默认 10 分钟）。
- * 轮询间隔 2 秒，最多 300 次（10 分钟）。</p>
+ * <p>超时：轮询间隔 3 秒，最多 200 次（10 分钟）。</p>
  */
 @Slf4j
 @Component("matchingDetStepHandler")
@@ -1681,65 +1500,82 @@ public class MatchingDetStepHandler implements StepHandler {
     private final BomJobMapper jobMapper;
     private final ObjectMapper objectMapper;
 
-    private static final int POLL_INTERVAL_MS = 2000;
-    private static final int MAX_POLLS = 300;
+    private static final int POLL_INTERVAL_MS = 3000;
+    private static final int MAX_POLLS = 200;
 
     @Override
     public StepResult execute(BomJobDO job) {
         try {
-            // 1. 构造请求
-            ConvertExecuteRequest request = buildRequest(job);
+            String bomId = job.getExtJobId(); // createCustomerBom 返回的 BOM 记录 ID
+            if (bomId == null || bomId.isBlank()) {
+                return StepResult.failed("extJobId (bomId) 为空，匹配服务未触发？");
+            }
 
-            // 2. 触发确定性匹配
-            log.info("job {} triggering deterministic matching...", job.getJobUuid());
-            String extJobId = bomServiceClient.executeConvert(request);
-            job.setExtJobId(extJobId);
-            job.setExtStatus("RUNNING");
-            jobMapper.updateById(job);
-
-            // 3. 轮询等待完成
+            // 1. 轮询等待匹配完成
+            log.info("job {} polling matching status for bomId={}...", job.getJobUuid(), bomId);
+            BomStatusResponse statusResp = null;
             for (int i = 0; i < MAX_POLLS; i++) {
                 Thread.sleep(POLL_INTERVAL_MS);
 
-                ConvertStatusResponse status = bomServiceClient.getConvertStatus(extJobId);
-                job.setExtStatus(status.getStatus());
+                statusResp = bomServiceClient.getConvertStatus(bomId);
+                int transformHrtBom = statusResp.getTransformHrtBom() != null ? statusResp.getTransformHrtBom() : 1;
 
                 // 更新进度
                 Map<String, Object> progress = readProgress(job);
-                progress.put("extStatus", status.getStatus());
-                progress.put("extProgress", status.getProgress());
+                progress.put("transformHrtBom", transformHrtBom);
+                progress.put("pollCount", i + 1);
                 job.setProgress(objectMapper.writeValueAsString(progress));
                 job.setUpdatedAt(LocalDateTime.now());
                 jobMapper.updateById(job);
 
-                if (status.isCompleted()) {
-                    log.info("job {} ext matching completed in {}ms", job.getJobUuid(), status.getElapsedMs());
+                if (transformHrtBom == 0) {
+                    log.info("job {} matching completed at poll {}", job.getJobUuid(), i + 1);
                     break;
                 }
-                if (status.isFailed()) {
-                    return StepResult.failed("现有服务匹配失败: " + status.getStatus());
+                if (transformHrtBom == 2) {
+                    return StepResult.failed("匹配服务转换失败 (transformHrtBom=2)");
                 }
             }
 
             // 检查是否超时
-            if (!"COMPLETED".equals(job.getExtStatus())) {
-                return StepResult.failed("现有服务匹配超时（轮询 " + MAX_POLLS + " 次）");
+            if (statusResp == null || statusResp.getTransformHrtBom() != 0) {
+                return StepResult.failed("匹配服务超时（轮询 " + MAX_POLLS + " 次）");
             }
 
-            // 4. 拉取结果
-            ConvertResultResponse result = bomServiceClient.getConvertResult(extJobId);
+            // 2. 获取 importNo（查结果时必需）
+            String importNo = statusResp.getImportNo();
+            if (importNo == null || importNo.isBlank()) {
+                return StepResult.failed("匹配完成但 importNo 为空");
+            }
 
-            // 5. 存储结果概要到 bom_job
+            // 3. 拉取匹配结果（按页拉取全部）
+            EarlyBomQuery query = EarlyBomQuery.builder()
+                .custNo(job.getCustomerCode())
+                .importNo(importNo)
+                .pageNo(1).pageSize(1000)
+                .build();
+            EarlyBomPageResponse result = bomServiceClient.getEarlyBomList(query);
+
+            // 4. 统计已匹配/未匹配行数
+            long totalRows = result.getResult() != null ? result.getResult().getTotal() : 0;
+            long matchedRows = result.getResult() != null
+                ? result.getResult().getRecords().stream().filter(r -> r.getStatus() != null && r.getStatus() == 1).count()
+                : 0;
+            long unmatchedRows = totalRows - matchedRows;
+
             Map<String, Object> stats = Map.of(
-                "totalRows", result.getTotalRows(),
-                "matchedRows", result.getMatchedRows(),
-                "unmatchedRows", result.getUnmatchedRows(),
-                "detailStats", result.getStats() != null ? result.getStats() : Map.of()
+                "totalRows", totalRows,
+                "matchedRows", matchedRows,
+                "unmatchedRows", unmatchedRows,
+                "importNo", importNo
             );
             job.setStats(objectMapper.writeValueAsString(stats));
             job.setExtResultSynced(0); // ASSEMBLING 步骤会处理详细结果
             job.setUpdatedAt(LocalDateTime.now());
             jobMapper.updateById(job);
+
+            log.info("job {} matching result: total={}, matched={}, unmatched={}",
+                job.getJobUuid(), totalRows, matchedRows, unmatchedRows);
 
             // P1 MVP: 跳过 MATCHING_PARAM/ADJUDICATING，直接到 ASSEMBLING
             return StepResult.success("ASSEMBLING");

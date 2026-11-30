@@ -156,7 +156,8 @@ admin 侧通过 `runtime_endpoint` 探活与下发配置变更；BOM 服务在�
 | **平台基础设施层（复用）** | 直接依赖 `customer-work-starter` | Sa-Token 鉴权、`TenantLineInnerInterceptor` 多租户、`ChatModelFactory` 模型构建与路由、`AgentCallTimingMiddleware` Token 计量、`TenantQuotaGuard` 配额保护、`AttachmentFileStorage` MinIO 文件存储、Store SPI 持久化模式、`WindowCounter` 分布式限流 |
 | **控制面层（复用）** | 通过 admin API 或跨库门面 | Agent 资产管理（`AiAgent` 实体的草稿/发布/灰度/回滚/版本快照）、EvalOps（评测集/在线实验/发布门禁）、FinOps（日账单/成本归集/预算告警）、可观测（Prometheus + SLO + 审计）、角色权限分配 |
 | **确定性匹配层（调用现有服务）** | 通过 REST API 调用现有 SpringBoot BOM 匹配服务 | 文件解析（Excel/CSV）、模板列映射、行整理（合并/拆分/算用量）、第 1~3 级确定性匹配（编码映射/MPN/AVL）、筛选排序、主替料分配、早期 BOM 写入 |
-| **AI 增强层（自建）** | `customer-bom-server` 模块内 | 第 0 级历史复用、第 4 级参数匹配（MaterialClassifier/Jev）、AI 列映射推断（LLM）、MPN 归一化增强、交叉校验、风险分级、审核工作簿生成与回收 |
+| **格式转换层（自建）** | `customer-bom-server` → `convert/` 包 | ★ **V3.3 新增**：客户原始 Excel → 标准模板格式转换（因匹配服务仅支持 1 个固定模板）；含列头解析、AI/历史映射推断、标准 Excel 生成 |
+| **AI 增强层（自建）** | `customer-bom-server` → `enhance/` 包 | 第 0 级历史复用、第 4 级参数匹配（MaterialClassifier/Jev）、AI 列映射推断（LLM）、MPN 归一化增强、交叉校验、风险分级、审核工作簿生成与回收 |
 
 > **为什么不用 Python？** 评估报告前提："团队栈为 Java 与 Spring Boot"。starter 是 Java 库，`TenantLineInnerInterceptor`、`AgentGovernanceAssembler`、Sa-Token 注解鉴权、Flyway 迁移管理等核心能力只有 Java 进程能原生获得。用 Python 仅能通过"读 Redis + 调 API"间接对接，无法获得编译期安全与运行时中间件自动织入，本质上是**松散集成**而非**原生复用**。BOM 处理的数据密集操作（Excel 读写、批量 SQL）在 Java 生态有成熟方案（Apache POI、MyBatis 批量操作），不构成选型壁垒。
 
@@ -174,13 +175,14 @@ admin 侧通过 `runtime_endpoint` 探活与下发配置变更；BOM 服务在�
 │  │ 控制面：                  │  │ 编排器角色：                              │            │
 │  │ · Agent 资产/发布/灰度    │  │ · REST API + Sa-Token 鉴权               │            │
 │  │ · EvalOps / FinOps       │◄►│ · 任务调度（线程池 + DB 任务队列）         │            │
-│  │ · 角色权限/租户管理       │  │ · ★ 调用现有 BOM 服务 API（Level 1~3）    │            │
-│  │ · 配置下发（Nacos）       │  │ · ★ 自建AI增强：L0/L4/AI列映射/MPN      │            │
-│  └────────┬─────────────────┘  │ · LLM 节点（复用 starter 模型层）         │            │
+│  │ · 角色权限/租户管理       │  │ · ★ 格式转换(convert/)：Excel→标准模板   │            │
+│  │ · 配置下发（Nacos）       │  │ · ★ 调用现有BOM服务API（Level 1~3）      │            │
+│  └────────┬─────────────────┘  │ · ★ 自建AI增强(enhance/)：L0/L4/MPN     │            │
+│           │                    │ · LLM 节点（复用 starter 模型层）         │            │
 │           │                    │ · 审核工作簿 / 风险分级                    │            │
 │           │                    └────────┬─────────────────────────────────┘            │
 │           │                             │                                              │
-│           │                   REST API  │（待设计的接口契约，见 §2.9）                    │
+│           │                   REST API  │（已有接口，见 §2.9）                            │
 │           │                             ▼                                              │
 │           │   ┌─────────────────────────────────────────────────┐                      │
 │           │   │ 现有 SpringBoot BOM 匹配服务（JeecgBoot）        │                      │
@@ -296,33 +298,40 @@ customer-bom-server            （新增）BOM 转换 Agent 运行面
 
 ### 2.5 代码结构
 
-> **V3.2 重写**：移除自建匹配引擎（`parsing/`、`normalize/`、`matching/Level1~3`、`rules/`、`etl/`），新增现有服务 API Client（`client/`）和 AI 增强层（`enhance/`）。
+> **V3.3 重写**：移除自建匹配引擎，新增现有服务 API Client（`client/`）、**格式转换层**（`convert/`）和 AI 增强层（`enhance/`）。
+> V3.3 变更：`client/dto/` 对齐真实接口（`CreateBomRequest`、`BomStatusResponse`、`EarlyBomQuery`、`EarlyBomPageResponse`），删除假设性 DTO；新增 `convert/` 包负责客户 Excel → 标准模板格式转换。
 
 ```
 customer-bom-server/
 ├─ pom.xml
-├─ src/main/java/com/het/bom/
+├─ src/main/java/com/richard/fyoung/bom/
 │  ├─ BomAgentApplication.java           # @SpringBootApplication
 │  ├─ config/
 │  │  ├─ BomDataSourceConfig.java        # customer_bom 库 DataSource + MyBatis 配置
 │  │  ├─ BomSecurityConfig.java          # Sa-Token 路由规则、BOM 权限码注册
 │  │  ├─ BomTenantConfig.java            # 租户忽略表清单、跨租户操作白名单
-│  │  ├─ BomProperties.java             # @ConfigurationProperties(prefix = "bom")
-│  │  └─ BomServiceClientConfig.java     # 现有 BOM 匹配服务 HTTP Client 配置（RestTemplate/WebClient）
+│  │  ├─ BomProperties.java             # @ConfigurationProperties(prefix = "bom") + transformTemplateId
+│  │  └─ BomServiceClientConfig.java     # 现有 BOM 匹配服务 RestTemplate Bean
 │  ├─ api/                               # Agent 对外 REST Controller
 │  │  ├─ JobController.java              # 任务 CRUD、状态查询
 │  │  ├─ MappingController.java          # 列映射确认（含 AI 推断触发）
 │  │  ├─ ReviewController.java           # 审核工作簿下载/回收
 │  │  └─ AdminController.java            # L4 策略维护、统计看板
-│  ├─ client/                            # ★ 现有 BOM 匹配服务 API Client（V3.2 新增）
-│  │  ├─ BomServiceClient.java           # REST 调用封装（文件上传/检测模板/触发匹配/获取结果/补充结果/回写）
-│  │  ├─ dto/                            # 现有服务请求/响应 DTO
-│  │  │  ├─ ConvertRequest.java          # 触发确定性匹配的请求
-│  │  │  ├─ ConvertResult.java           # 匹配结果（已匹配/未匹配/统计）
-│  │  │  ├─ UnmatchedRow.java            # 未匹配行（供 Agent 做 Level 4）
-│  │  │  ├─ SupplementRequest.java       # Agent 补充匹配结果
-│  │  │  └─ TemplateDetectResult.java    # 客户模板检测结果
+│  ├─ client/                            # ★ 现有 BOM 匹配服务 API Client（V3.3 对齐真实接口）
+│  │  ├─ BomServiceClient.java           # REST 调用封装（createCustomerBom / getConvertStatus / getEarlyBomList / supplement / write）
+│  │  ├─ dto/                            # 对齐真实接口的请求/响应 DTO
+│  │  │  ├─ CreateBomRequest.java        # POST /bmcustomerbom/bmCustomerBom/add 入参（对齐 BmCustomerBom）
+│  │  │  ├─ BomStatusResponse.java       # GET /bmcustomerbom/.../queryById 返回（transformHrtBom 状态）
+│  │  │  ├─ EarlyBomQuery.java           # GET /bom/bmHetEarlyBom/list 查询参数
+│  │  │  ├─ EarlyBomPageResponse.java    # 匹配结果分页（嵌套 EarlyBomRow，对齐 BmHetEarlyBom）
+│  │  │  └─ SupplementRequest.java       # Agent 补充匹配结果
 │  │  └─ BomServiceMcpWrapper.java       # 可选：将 REST Client 封装为 MCP 工具
+│  ├─ convert/                           # ★ 格式转换层（V3.3 新增，Agent 核心增值）
+│  │  ├─ ExcelConvertService.java        # 接口：parseHeaders / inferColumnMapping / convert
+│  │  ├─ ExcelParseResult.java           # DTO：sheet 信息、候选表头行
+│  │  ├─ ColumnMappingResult.java        # DTO：映射关系、来源（PROFILE/AI/MANUAL）、签名
+│  │  └─ impl/
+│  │     └─ ExcelConvertServiceImpl.java # POI 实现：列头识别 + AI/历史模板映射 + Excel 生成
 │  ├─ domain/                            # Agent 领域模型
 │  │  ├─ entity/                         # MyBatis-Plus 贫血 DO
 │  │  ├─ enums/                          # JobState / MatchLevel / RiskGrade 等枚举
@@ -470,178 +479,188 @@ BOM 转换涉及两类数据。V3.2 之后，它们分别由不同系统管理�
 | Store SPI 模式 | 审核记录、匹配历史的持久化走贫血 DO + BaseMapper + Mapper XML | 与 starter 已有 8 次套用的模式一致 |
 | `RuntimeWorkDir` | LLM 临时文件、Excel 处理中间文件 | 不落项目目录，统一走 `${java.io.tmpdir}/customer-work/` |
 
-### 2.9 现有 SpringBoot BOM 匹配服务 API 契约草案（V3.2 新增）
+### 2.9 现有 SpringBoot BOM 匹配服务 API 契约（V3.3 修正——对齐已有接口）
 
-> **状态**：本节为草案，需要与业务方联合设计。现有服务目前是面向前端页面的 CRUD 接口（如 `POST /odmbom/bmOdmCustomerBom/add`），需要为 Agent 调用场景封装新的批量处理接口。
+> **V3.3 变更**：经代码审查确认（`com.het.modules.oembom`），现有匹配服务**已有可用的 REST API**，不需要新建接口。
+> 核心发现：
+> 1. `POST /bmcustomerbom/bmCustomerBom/add`（`BmCustomerBomController#add`）**一个接口完成全部确定性处理**：Excel 解析 → 模板列映射 → 合并/拆分 → Level 1~3 匹配 → 筛选 → 主替料排序，异步写入 `bm_het_early_bom`
+> 2. 匹配服务**只维护一套固定转换模板**（`transformTemplateId = c1e57ffbffb34af99e22b794e92c5182`），Agent 需在调用前将客户原始 Excel 转换为标准模板格式
+> 3. 匹配结果可通过 `GET /bom/bmHetEarlyBom/list` 分页查询，按 `status` 区分已匹配/未匹配行
+>
+> 因此，V3.2 中设想的"7 个新建 API"（§2.9.2 A~G）**全部不需要**，改为直接调用已有接口。**P-API 并行工作项取消**。
 
-#### 2.9.1 现有服务已有能力（需封装为 API）
+#### 2.9.1 Agent 调用的已有接口
 
-根据 `BOM转换实现说明.html` 和 `BOM转换模型说明文档.md`，现有 SpringBoot 服务已实现以下能力：
+| # | 接口 | 方向 | 用途 | 对应 Controller |
+|---|------|------|------|----------------|
+| A | `POST /bmcustomerbom/bmCustomerBom/add` | Agent → 现有服务 | 触发 BOM 转换匹配（上传+解析+匹配一步到位） | `BmCustomerBomController#add` |
+| B | `GET /bmcustomerbom/bmCustomerBom/queryById?id={bomId}` | Agent → 现有服务 | 轮询转换状态 | `BmCustomerBomController#queryById` |
+| C | `GET /bom/bmHetEarlyBom/list?custNo={}&importNo={}&pageNo=1&pageSize=1000` | Agent → 现有服务 | 分页查询匹配结果（已匹配+未匹配行） | `BmHetEarlyBomController#queryPageList` |
 
-| 能力 | 现有实现方式 | Agent 调用需求 |
-|------|-------------|---------------|
-| **文件解析** | 上传 Excel → 解析 sheet、表头、数据行 → 存入 `bm_customer_bom_list` | Agent 上传文件后需获取解析结果（sheet 列表、表头候选、预览行） |
-| **模板列映射** | 根据 `bm_customer_template` 匹配客户模板，将客户列映射到标准字段 | Agent 需检测匹配的模板并获取映射结果；非标模板时 Agent 用 LLM 推断 |
-| **行整理** | 合并（同位号多 MPN 并集）、拆分（按 MPN 组 + 单元格换行）、算用量（位号计数/区间展开） | Agent 不自建行整理逻辑，全部委托 |
-| **第 1 级 编码映射** | 查询 `bm_ctoh_item_mapping` 表，客户料号 → 公司料号 | 委托 |
-| **第 2 级 MPN 匹配** | MPN + 制造商 → 物料库匹配（含欧亚 MPN 转换） | 委托 |
-| **第 3 级 AVL/AML** | MPN → AVL 表 → 物料 | 委托 |
-| **筛选** | 状态筛选（CA/AP）、事业部前缀、客供料前缀、LOA 标识、物料等级、品牌一致 | 委托 |
-| **主替料分配** | 优选标识 + AVL 等级 → 主料/替料1~3 | 委托 |
-| **早期 BOM 写入** | 匹配结果写入 `bm_het_early_bom` | Agent 确认后通过 API 触发回写 |
+#### 2.9.2 接口详细说明
 
-#### 2.9.2 API 接口契约草案
-
-以下接口需要在现有 SpringBoot 服务中新建（或从现有 Controller 重构）：
-
-**A. 文件上传与解析**
+**A. 触发 BOM 转换匹配（单接口完成全流程）**
 
 ```
-POST /api/bom-service/convert/upload
-Content-Type: multipart/form-data
+POST /bmcustomerbom/bmCustomerBom/add
+Content-Type: application/json
+Authorization: <Shiro Token>
 
-Request:
-  - file: Excel 文件（xlsx/xls/csv）
-  - customerCode: 客户编码
-  - dept: 事业部（可选）
-
-Response: {
-  "fileId": "uuid",
-  "sheets": [
-    { "index": 0, "name": "Sheet1", "rowCount": 500 }
-  ],
-  "headerCandidates": [
-    { "sheetIndex": 0, "headerRow": 2, "columns": ["客户物料编码", "描述", ...], "confidence": 0.95 }
-  ],
-  "previewRows": [ ... ]  // 前 5 行预览
+Request Body (BmCustomerBom JSON):
+{
+  "custId": "CUST001",              // 客户编码（het_customer_info.customer_code）
+  "projectNo": "P2026-118",         // 项目编号
+  "custVersionNo": "V1",            // 客户版本号
+  "importFilePath": "http://minio:9000/bom/converted/xxx.xlsx",  // ★ 已转换为标准模板格式的 Excel URL
+  "transformTemplateId": "c1e57ffbffb34af99e22b794e92c5182",     // ★ 固定模板 ID
+  "dept": "1",                       // 部门（"1"=汽车电子→20前缀，其他→10前缀）
+  "mergeTags": "1",                  // 合并位号策略（"1"=标准合并，"2"=加物料等级）
+  "materialStatus": "CA,AP",         // 物料状态过滤，逗号分隔
+  "isCustomerSupply": "1",           // 是否过滤客供料
+  "loaIdentification": "1",          // 是否过滤 LOA 专料
+  "amlMatchBrand": "0"              // 是否强制匹配 AML 品牌
 }
+
+Response: { "success": true, "message": "添加成功！" }
 ```
 
-**B. 模板检测与列映射**
+**关键行为**：
+- `saveAndImport()` 保存 `BmCustomerBom` 记录后，**异步**调用 `toHetEarlyBom()` 完成全部处理
+- 文件通过 `importFilePath`（URL）传入，匹配服务从 URL 下载 Excel，**不走 multipart 上传**
+- `transformTemplateId` 决定列映射规则（`BmCustomerTemplate` + `BmCustomerTemplateDatafield` 子表）
+- 处理流程：getTemplatePair → readExcelFromUrl → buildFromExcelContent → buildHetEarlyBom（合并/拆分）→ matchHetMaterial（Level 1~3 + 筛选）→ processMajorResort → fillHetMaterialName
+- 转换状态通过 `transformHrtBom` 字段和 Redis 锁 `bom_transfer_{bomId}` 追踪
+
+**B. 查询转换状态**
 
 ```
-POST /api/bom-service/convert/detect-template
-Request: { "fileId": "uuid", "customerCode": "CUST001", "sheetIndex": 0, "headerRow": 2 }
+GET /bmcustomerbom/bmCustomerBom/queryById?id={bomId}
 
-Response: {
-  "templateId": "uuid" | null,       // null 表示无匹配模板，Agent 需 LLM 推断
-  "templateName": "客户A-标准模板",
-  "mapping": {
-    "客户物料编码": "cust_material_no",
-    "描述/规格": "description",
-    "位号": "tag_num",
+Response (JeecgBoot Result<BmCustomerBom>):
+{
+  "success": true,
+  "result": {
+    "id": "uuid",
+    "custId": "CUST001",
+    "importNo": "CUST001_20261130_153000123",   // 自动生成的批次号（查结果时需要）
+    "transformHrtBom": 0,                        // ★ 0=完成, 1=转换中, 2=失败
+    "transformTemplateId": "c1e57ffb...",
+    "importFilePath": "http://...",
     ...
-  },
-  "unmappedColumns": ["备注", "交期"],  // 未映射的列（extra）
-  "confidence": 0.98
-}
-```
-
-**C. 触发确定性匹配**
-
-```
-POST /api/bom-service/convert/execute
-Request: {
-  "fileId": "uuid",
-  "customerCode": "CUST001",
-  "sheetIndex": 0,
-  "headerRow": 2,
-  "columnMapping": { ... },           // 列映射（来自模板检测或 Agent LLM 推断）
-  "options": {
-    "dept": "汽车电子",               // 事业部（影响料号前缀筛选）
-    "materialStatus": ["CA", "AP"],   // 物料状态筛选
-    "excludeCustomerSupply": true,    // 排除客供料
-    "excludeLoa": true,               // LOA 筛选
-    "amlMatchBrand": true             // AVL 品牌一致
   }
 }
-
-Response: { "jobId": "uuid" }         // 异步任务 ID
 ```
 
-**D. 查询匹配状态与结果**
+**Agent 轮询逻辑**：每 2~5 秒查一次 `transformHrtBom`，直到 `0`（成功）或 `2`（失败）。
+
+**C. 查询匹配结果**
 
 ```
-GET /api/bom-service/convert/{jobId}/status
-Response: {
-  "status": "RUNNING" | "COMPLETED" | "FAILED",
-  "progress": { "step": "MATCHING_L2", "percent": 65 },
-  "startTime": "2026-11-28T10:00:00Z",
-  "elapsedMs": 12000
-}
+GET /bom/bmHetEarlyBom/list?custNo={custId}&importNo={importNo}&pageNo=1&pageSize=1000
 
-GET /api/bom-service/convert/{jobId}/result
-Response: {
-  "totalRows": 500,
-  "matchedRows": 350,
-  "unmatchedRows": 150,
-  "stats": {
-    "level1_hit": 100,  "level2_hit": 180,  "level3_hit": 70,
-    "filtered_out": 20
-  },
-  "matchedItems": [ ... ],            // 已匹配行（含主替料分配结果）
-  "unmatchedItems": [ ... ]            // 未匹配行（供 Agent 做 Level 0/4）
-}
-```
-
-**E. Agent 补充匹配结果**
-
-```
-POST /api/bom-service/convert/{jobId}/supplement
-Request: {
-  "supplements": [
-    {
-      "rowId": "uuid",                // 原始行标识
-      "matchLevel": "L0_HISTORY" | "L4_PARAM",
-      "candidates": [
-        { "materialCode": "20001234", "mpn": "ABC123", "confidence": 0.92, "source": "history_match" }
-      ]
-    }
-  ],
-  "applyFiltering": true              // 是否对补充候选执行筛选+主替料
-}
-
-Response: {
-  "processed": 150,
-  "filtered": 30,
-  "finalMatched": 120
+Response (JeecgBoot Result<IPage<BmHetEarlyBom>>):
+{
+  "success": true,
+  "result": {
+    "records": [
+      {
+        "id": "uuid",
+        "generateNum": 1,                       // 导入顺序号
+        "custMaterialNo": "ABC-100",             // 客户物料编码
+        "custMaterialType": "电容",              // 客户物料名称
+        "description": "100nF 50V X7R 0603",    // 规格描述
+        "wrapper": "0603",                       // 封装
+        "tagNum": "C1,C2,C5",                   // 位号
+        "num": 3.0,                              // 数量
+        "unit": "pcs",                           // 单位
+        "mpnMaterialNoA": "Murata",              // 客供制造商名称
+        "mpnA": "GRM188R71H104KA93D",           // 客供 MPN
+        "hetMaterialNo": "20001234",             // ★ HET 物料编码（已匹配时有值）
+        "materialName": "...",                   // HET 物料名称
+        "hetMpn": "...",                         // HET MPN
+        "manufacturerName": "...",               // HET 制造商
+        "major": "MAIN",                         // 主料/替代料
+        "status": 1,                             // ★ 0=未匹配, 1=已匹配
+        "remarks": "AML",                        // 匹配来源标识
+        ...
+      }
+    ],
+    "total": 500,
+    "size": 1000,
+    "current": 1
+  }
 }
 ```
 
-**F. 早期 BOM 回写**
+**筛选参数**：`custNo`（必填）、`importNo`（必填）、`projectNo`（可选）、`major`（MAIN/ALT）、`status`（0/1）。
+**排序**：`ORDER BY generate_num ASC, CASE WHEN major = 'MAIN' THEN 0 ELSE 1 END ASC, id ASC`。
+
+#### 2.9.3 Agent 侧新增职责：Excel 格式转换
+
+> **V3.3 核心变更**：由于匹配服务只支持 1 个固定模板，**Agent 需要自建 Excel 格式转换层**——将客户原始 BOM 转换为标准模板格式后再调用匹配服务。这是 Agent 编排器的核心增值点之一。
 
 ```
-POST /api/bom-service/early-bom/write
-Request: {
-  "jobId": "uuid",
-  "confirm": true,                    // 人工审核确认后触发
-  "reviewId": "uuid"                  // Agent 审核记录 ID（可追溯）
-}
-
-Response: { "earlyBomId": "uuid", "rowsWritten": 450 }
+用户上传客户原始 Excel（任意格式）
+  → ExcelConvertService.parseHeaders()           // 解析列头
+  → ExcelConvertService.inferColumnMapping()     // AI 推断或历史模板匹配
+  → 用户确认列映射
+  → ExcelConvertService.convert()                // 生成标准模板格式 Excel
+  → 上传到 MinIO 获取 URL
+  → BomServiceClient.createCustomerBom()         // 调用匹配服务
+  → BomServiceClient.getConvertStatus() 轮询     // 等待完成
+  → BomServiceClient.getEarlyBomList()           // 拉取结果
 ```
 
-**G. 编码映射回写**
+**格式转换层（`convert/` 包）**：
+
+| 类 | 职责 |
+|---|------|
+| `ExcelConvertService` | 接口：parseHeaders / inferColumnMapping / convert |
+| `ExcelConvertServiceImpl` | 实现：Apache POI 读写 + 列头识别 + AI/历史模板映射 |
+| `ExcelParseResult` | DTO：sheet 信息、候选表头行、预览数据 |
+| `ColumnMappingResult` | DTO：映射关系、来源（PROFILE/AI/MANUAL）、签名 |
+
+**标准模板目标列**（对齐 `BmHetBomImportDto` 和 `BmCustomerTemplateDatafield`）：
+客户物料编码、客户物料名称、描述/规格、封装、位号、数量、单位、制造商名称1~10、制造商物料编码1~10、物料等级、板别、强制匹配AML。
+
+#### 2.9.4 Agent 调用序列图
 
 ```
-POST /api/bom-service/mapping/write
-Request: {
-  "mappings": [
-    { "customerCode": "CUST001", "custMaterialNo": "ABC-123", "materialCode": "20001234", "source": "agent_review" }
-  ]
-}
-
-Response: { "written": 5 }
+Agent (customer-bom-server)                    匹配服务 (JeecgBoot oembom)
+  │                                                │
+  │  1. ExcelConvertService.convert()              │
+  │     客户 Excel → 标准模板 Excel                 │
+  │                                                │
+  │  2. 上传标准 Excel 到 MinIO → fileUrl           │
+  │                                                │
+  │  3. POST /bmcustomerbom/bmCustomerBom/add ────►│
+  │     { importFilePath: fileUrl,                 │
+  │       transformTemplateId: 固定值, ... }        │
+  │                                                │  saveAndImport() → async toHetEarlyBom()
+  │  ◄──── { success: true }                       │  → 解析 → 合并/拆分 → 匹配 → 筛选 → 主替料
+  │                                                │
+  │  4. 轮询 GET /bmcustomerbom/.../queryById ────►│
+  │     每 2~5 秒查一次 transformHrtBom            │
+  │  ◄──── { transformHrtBom: 0 }（完成）           │
+  │                                                │
+  │  5. GET /bom/bmHetEarlyBom/list ──────────────►│
+  │     { custNo, importNo, pageSize: 1000 }       │
+  │  ◄──── { records: [...], total: 500 }          │
+  │                                                │
+  │  6. Agent 增强（L0 历史 / L4 参数 / 风险分级）   │
+  │                                                │
+  │  7. 增强结果写回（通过编辑/批量替代料接口）────►│
+  │                                                │
 ```
 
-#### 2.9.3 契约设计说明
+#### 2.9.5 契约说明
 
-1. **命名空间**：所有 Agent 调用接口统一放在 `/api/bom-service/` 路径下，与现有面向前端的 `/odmbom/` 路径分离；
-2. **认证**：Agent 调用使用内部服务间认证（Service Token 或共享 Sa-Token），不走用户登录态；
-3. **异步模式**：`execute` 触发确定性匹配后返回 `jobId`，Agent 轮询 `status` 或通过回调通知获知完成；
-4. **幂等性**：`supplement` 和 `write` 接口需支持幂等重试（基于 `jobId` + `rowId` 去重）；
-5. **MCP 封装**：上述 REST API 可进一步封装为 MCP 工具，使 Agent 以工具调用方式访问（可选，不影响基本功能）；
-6. **接口契约是前置依赖**：这些 API 需要在现有 SpringBoot 服务中实现，是 BOM Agent 能力的前置条件。建议作为独立工作项（P-API），与 Agent P0 骨架并行推进。
+1. **无需新建 API**：现有匹配服务的 `add`、`queryById`、`list` 接口已满足 Agent 核心调用需求，不需要 P-API 并行工作项；
+2. **认证**：匹配服务使用 Shiro 鉴权（`@RequiresPermissions`），Agent 需要使用有 `bmcustomerbom:bm_customer_bom:add` 权限的凭证调用；
+3. **文件传递**：通过 URL 传递而非 multipart，Agent 先将转换后的 Excel 上传到 MinIO/文件服务器获取 URL，匹配服务从 URL 下载；
+4. **异步模式**：`add` 接口同步保存记录、异步执行匹配（`CompletableFuture.runAsync`），Agent 通过 `queryById` 轮询状态直到 `transformHrtBom != 1`；
+5. **幂等注意**：匹配服务的 `add` 接口不支持幂等（每次调用创建新记录），Agent 侧需防止重复提交；
+6. **Agent 增强写回**：L0/L4 增强后的候选物料可通过 `BmHetEarlyBomController` 的 `add`（单行添加）、`add-replacement-material`（批量替代料）等现有接口写回。
 
 ---
 

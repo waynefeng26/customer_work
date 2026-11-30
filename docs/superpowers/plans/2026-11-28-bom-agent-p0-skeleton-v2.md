@@ -860,263 +860,231 @@ public enum TaskType {
 
 ---
 
-### Task 7: 现有服务 API Client 骨架 ★ V2 新增
+### Task 7: 现有服务 API Client 骨架 + 格式转换层 ★ V2→V3 重写
+
+> **V3 变更**：经代码审查确认，匹配服务的 3 个假设 API（upload/detect/execute）实际上是**单一接口** `POST /bmcustomerbom/bmCustomerBom/add`。
+> 原 6 个 DTO 删除，重建为 4 个对齐真实接口的 DTO。同时新增格式转换层（`convert/` 包），因匹配服务只支持 1 个固定模板。
 
 **Files:**
 - Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/client/BomServiceClient.java`
-- Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/client/dto/ConvertUploadResponse.java`
-- Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/client/dto/TemplateDetectRequest.java`
-- Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/client/dto/TemplateDetectResponse.java`
-- Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/client/dto/ConvertExecuteRequest.java`
-- Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/client/dto/ConvertStatusResponse.java`
-- Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/client/dto/ConvertResultResponse.java`
+- Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/client/dto/CreateBomRequest.java`
+- Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/client/dto/BomStatusResponse.java`
+- Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/client/dto/EarlyBomQuery.java`
+- Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/client/dto/EarlyBomPageResponse.java`
 - Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/client/dto/SupplementRequest.java`
+- Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/convert/ExcelConvertService.java`
+- Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/convert/ExcelParseResult.java`
+- Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/convert/ColumnMappingResult.java`
+- Create: `customer-bom-server/src/main/java/com/richard/fyoung/bom/convert/impl/ExcelConvertServiceImpl.java`
+- Modify: `customer-bom-server/src/main/java/com/richard/fyoung/bom/config/BomProperties.java`（加 `transformTemplateId`）
+- Modify: `customer-bom-server/src/main/resources/application.yml`（加 `transform-template-id` 配置）
 
 **Interfaces:**
-- Consumes: `bomServiceRestTemplate` (Task 2), 现有服务 API（见设计文档 §2.9，待实现）
-- Produces: `BomServiceClient` 封装——P0 阶段为方法骨架 + UnsupportedOperationException
+- Consumes: `bomServiceRestTemplate` (Task 2)，现有已有接口（见设计文档 §2.9）
+- Produces: `BomServiceClient` 封装 + `ExcelConvertService` 格式转换接口——P0 阶段均为方法骨架 + UnsupportedOperationException
 
-> **设计意图**：P0 阶段只创建 Client 骨架（方法签名 + DTO）。实际调用在 P1（编排 MVP）阶段实现，届时现有服务的 API 应已完成（P-API 并行工作项）。
+> **设计意图**：
+> 1. P0 阶段只创建 Client 骨架（方法签名 + DTO），实际调用在 P1 实现。**无需等 P-API 并行工作项**，现有匹配服务接口已可用。
+> 2. 格式转换层（`convert/`）P0 建好接口和空实现，P1/P2 逐步填充逻辑。
 
-- [ ] **Step 1: 创建 DTO**
+- [x] **Step 1: 创建 DTO（对齐真实接口）**
 
 ```java
-package com.richard.fyoung.bom.client.dto;
-
-import lombok.Data;
-import java.util.List;
-import java.util.Map;
-
-@Data
-public class ConvertUploadResponse {
-    private String fileId;
-    private List<SheetInfo> sheets;
-    private List<HeaderCandidate> headerCandidates;
-    private List<Map<String, String>> previewRows;
-
-    @Data
-    public static class SheetInfo {
-        private int index;
-        private String name;
-        private int rowCount;
-    }
-
-    @Data
-    public static class HeaderCandidate {
-        private int sheetIndex;
-        private int headerRow;
-        private List<String> columns;
-        private double confidence;
-    }
+// CreateBomRequest.java — 对齐 BmCustomerBom 实体字段
+@Data @Builder
+public class CreateBomRequest {
+    private String custId;                // 客户编码
+    private String projectNo;             // 项目编号
+    private String custVersionNo;         // 客户版本号
+    private String importFilePath;        // ★ 已转换为标准格式的 Excel URL
+    private String transformTemplateId;   // ★ 固定模板 ID（从 BomProperties 获取）
+    private String dept;                  // "1"=汽车电子(20前缀)
+    private String mergeTags;             // "1"=合并, "2"=合并+等级
+    private String materialStatus;        // 逗号分隔, e.g. "AA,AT"
+    private String isCustomerSupply;      // "1"=过滤客供料
+    private String loaIdentification;     // "1"=过滤 LOA
+    private String amlMatchBrand;         // "1"=强制品牌匹配
+    private String remarks;
 }
-```
 
-```java
-package com.richard.fyoung.bom.client.dto;
-
-import lombok.Data;
-import java.util.List;
-import java.util.Map;
-
+// BomStatusResponse.java — 对齐 queryById 返回
 @Data
-public class TemplateDetectResponse {
-    private String templateId;
-    private String templateName;
-    private Map<String, String> mapping;
-    private List<String> unmappedColumns;
-    private double confidence;
+public class BomStatusResponse {
+    private String id;
+    private String custId;
+    private String projectNo;
+    private String importNo;             // ★ 查询结果时的必要参数
+    private Integer transformHrtBom;     // ★ 0=完成, 1=转换中, 2=失败
+    private String transformTemplateId;
+    private String importFilePath;
+    private String importFileName;
 }
-```
 
-```java
-package com.richard.fyoung.bom.client.dto;
+// EarlyBomQuery.java — 对齐 /bom/bmHetEarlyBom/list 查询参数
+@Data @Builder
+public class EarlyBomQuery {
+    private String custNo;               // 必填
+    private String importNo;             // 必填，从 BomStatusResponse 获取
+    private String projectNo;
+    private String major;                // MAIN/ALT
+    private Integer status;              // 0=未匹配, 1=已匹配, null=全部
+    @Builder.Default private int pageNo = 1;
+    @Builder.Default private int pageSize = 1000;
+}
 
-import lombok.Data;
-import java.util.List;
-import java.util.Map;
-
+// EarlyBomPageResponse.java — 对齐 BmHetEarlyBom 分页结果
 @Data
-public class ConvertExecuteRequest {
-    private String fileId;
-    private String customerCode;
-    private int sheetIndex;
-    private int headerRow;
-    private Map<String, String> columnMapping;
-    private ConvertOptions options;
+public class EarlyBomPageResponse {
+    private boolean success;
+    private PageData result;
 
     @Data
-    public static class ConvertOptions {
-        private String dept;
-        private List<String> materialStatus;
-        private boolean excludeCustomerSupply;
-        private boolean excludeLoa;
-        private boolean amlMatchBrand;
-    }
-}
-```
-
-```java
-package com.richard.fyoung.bom.client.dto;
-
-import lombok.Data;
-import java.util.List;
-import java.util.Map;
-
-@Data
-public class ConvertResultResponse {
-    private int totalRows;
-    private int matchedRows;
-    private int unmatchedRows;
-    private Map<String, Integer> stats;
-    private List<MatchedItem> matchedItems;
-    private List<UnmatchedItem> unmatchedItems;
-
-    @Data
-    public static class MatchedItem {
-        private String rowId;
-        private String materialCode;
-        private String source;
-        private String major;
-        private Map<String, Object> detail;
+    public static class PageData {
+        private List<EarlyBomRow> records;
+        private long total;
+        private long size;
+        private long current;
     }
 
     @Data
-    public static class UnmatchedItem {
-        private String rowId;
+    public static class EarlyBomRow {
+        private String id;
+        private Integer generateNum;
         private String custMaterialNo;
+        private String custMaterialType;
         private String description;
         private String wrapper;
-        private String mpn;
-        private String mfrName;
-        private String designatorPrefix;
+        private String tagNum;
+        private Double num;
+        private String unit;
+        private String mpnMaterialNoA;    // 客供制造商名称
+        private String mpnA;              // 客供 MPN
+        private String hetMaterialNo;     // HET 物料编码（已匹配时有值）
+        private String materialName;
+        private String hetMpn;
+        private String manufacturerName;
+        private String major;             // MAIN/ALT
+        private Integer status;           // 0=未匹配, 1=已匹配
+        private String remarks;
         private String materialRank;
+        private String custNo;
+        private String projectNo;
+        private String importNo;
+        private String customerBomId;
     }
 }
 ```
 
-```java
-package com.richard.fyoung.bom.client.dto;
-
-import lombok.Data;
-import java.util.List;
-
-@Data
-public class SupplementRequest {
-    private List<SupplementItem> supplements;
-    private boolean applyFiltering = true;
-
-    @Data
-    public static class SupplementItem {
-        private String rowId;
-        private String matchLevel;
-        private List<CandidateItem> candidates;
-    }
-
-    @Data
-    public static class CandidateItem {
-        private String materialCode;
-        private String mpn;
-        private double confidence;
-        private String source;
-    }
-}
-```
-
-- [ ] **Step 2: 创建 BomServiceClient**
+- [x] **Step 2: 创建 BomServiceClient（对齐真实接口）**
 
 ```java
-package com.richard.fyoung.bom.client;
-
-import com.richard.fyoung.bom.client.dto.*;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestTemplate;
-import org.springframework.web.multipart.MultipartFile;
-
-import java.util.Map;
-
-/**
- * 现有 SpringBoot BOM 匹配服务 REST API Client。
- * <p>封装对现有服务的全部 HTTP 调用（见设计文档 §2.9 契约草案）。
- * P0 阶段仅提供方法骨架，实际调用在 P1 阶段实现。</p>
- *
- * <p>调用路径：{@code /api/bom-service/convert/*}</p>
- */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class BomServiceClient {
 
-    @Qualifier("bomServiceRestTemplate")
     private final RestTemplate restTemplate;
+    private final BomProperties bomProperties;
 
-    /**
-     * 上传文件到现有服务，获取解析结果。
-     */
-    public ConvertUploadResponse uploadFile(MultipartFile file, String customerCode, String dept) {
-        // P1 阶段实现
-        throw new UnsupportedOperationException("BomServiceClient.uploadFile not implemented yet");
+    public BomServiceClient(@Qualifier("bomServiceRestTemplate") RestTemplate restTemplate,
+                            BomProperties bomProperties) {
+        this.restTemplate = restTemplate;
+        this.bomProperties = bomProperties;
     }
 
     /**
-     * 检测匹配的客户转换模板。
+     * 触发 BOM 转换匹配（单接口完成全流程）。
+     * 对应：POST /bmcustomerbom/bmCustomerBom/add
+     * @return BOM 记录 ID（用于后续 getConvertStatus 轮询）
      */
-    public TemplateDetectResponse detectTemplate(String fileId, String customerCode,
-                                                  int sheetIndex, int headerRow) {
-        throw new UnsupportedOperationException("BomServiceClient.detectTemplate not implemented yet");
+    public String createCustomerBom(CreateBomRequest request) {
+        throw new UnsupportedOperationException("P1 阶段实现");
     }
 
     /**
-     * 触发确定性匹配（Level 1~3 + 筛选 + 主替料）。
+     * 查询转换状态。
+     * 对应：GET /bmcustomerbom/bmCustomerBom/queryById?id={bomId}
+     * transformHrtBom: 0=完成, 1=转换中, 2=失败
      */
-    public String executeConvert(ConvertExecuteRequest request) {
-        throw new UnsupportedOperationException("BomServiceClient.executeConvert not implemented yet");
+    public BomStatusResponse getConvertStatus(String bomId) {
+        throw new UnsupportedOperationException("P1 阶段实现");
     }
 
     /**
-     * 查询确定性匹配状态。
+     * 分页查询匹配结果（已匹配+未匹配行）。
+     * 对应：GET /bom/bmHetEarlyBom/list?custNo={}&importNo={}&status={}
      */
-    public Map<String, Object> getConvertStatus(String extJobId) {
-        throw new UnsupportedOperationException("BomServiceClient.getConvertStatus not implemented yet");
+    public EarlyBomPageResponse getEarlyBomList(EarlyBomQuery query) {
+        throw new UnsupportedOperationException("P1 阶段实现");
     }
 
-    /**
-     * 获取确定性匹配结果（已匹配 + 未匹配行）。
-     */
-    public ConvertResultResponse getConvertResult(String extJobId) {
-        throw new UnsupportedOperationException("BomServiceClient.getConvertResult not implemented yet");
+    /** Agent 补充增强结果 */
+    public Map<String, Object> supplementResult(String bomId, SupplementRequest request) {
+        throw new UnsupportedOperationException("P1 阶段实现");
     }
 
-    /**
-     * 补充 Agent 增强匹配结果（Level 0/4），触发筛选+主替料。
-     */
-    public Map<String, Object> supplementResult(String extJobId, SupplementRequest request) {
-        throw new UnsupportedOperationException("BomServiceClient.supplementResult not implemented yet");
+    /** 回写最终确认的早期 BOM */
+    public Map<String, Object> writeEarlyBom(String bomId, String reviewId) {
+        throw new UnsupportedOperationException("P1 阶段实现");
     }
 
-    /**
-     * 回写最终确认的早期 BOM。
-     */
-    public Map<String, Object> writeEarlyBom(String extJobId, String reviewId) {
-        throw new UnsupportedOperationException("BomServiceClient.writeEarlyBom not implemented yet");
-    }
-
-    /**
-     * 回写编码映射。
-     */
+    /** 回写编码映射 */
     public Map<String, Object> writeMapping(Map<String, Object> mappings) {
-        throw new UnsupportedOperationException("BomServiceClient.writeMapping not implemented yet");
+        throw new UnsupportedOperationException("P1 阶段实现");
     }
 }
 ```
 
-- [ ] **Step 3: 编译验证 & 提交**
+- [x] **Step 3: 创建格式转换层（convert/ 包）**
+
+```java
+// ExcelConvertService.java — 接口
+public interface ExcelConvertService {
+    /** 解析 Excel 文件获取 sheet 和列头信息 */
+    ExcelParseResult parseHeaders(InputStream excelStream, String fileName);
+
+    /** 推断列映射（优先历史 profile → AI 推断 → 人工确认） */
+    ColumnMappingResult inferColumnMapping(ExcelParseResult parseResult, String customerCode);
+
+    /** 生成标准模板格式的 Excel 文件 */
+    InputStream convert(InputStream sourceExcel, ColumnMappingResult mapping, int headerRow);
+}
+
+// ExcelConvertServiceImpl.java — P0 空实现
+@Slf4j @Service
+public class ExcelConvertServiceImpl implements ExcelConvertService {
+    @Override
+    public ExcelParseResult parseHeaders(...) {
+        throw new UnsupportedOperationException("P1 阶段实现");
+    }
+    @Override
+    public ColumnMappingResult inferColumnMapping(...) {
+        throw new UnsupportedOperationException("P2 阶段实现 AI 推断");
+    }
+    @Override
+    public InputStream convert(...) {
+        throw new UnsupportedOperationException("P1 阶段实现");
+    }
+}
+```
+
+- [x] **Step 4: BomProperties 新增配置**
+
+```java
+// BomProperties.java — 新增字段
+private String transformTemplateId = "c1e57ffbffb34af99e22b794e92c5182";
+
+// application.yml — 新增配置行
+bom:
+  service-url: ${BOM_SERVICE_URL:http://localhost:8080}
+  service-timeout-seconds: ${BOM_SERVICE_TIMEOUT:30}
+  transform-template-id: ${BOM_TRANSFORM_TEMPLATE_ID:c1e57ffbffb34af99e22b794e92c5182}  # ★ 固定模板
+```
+
+- [x] **Step 5: 编译验证 & 提交**
 
 ```bash
-git add customer-bom-server/src/main/java/com/richard/fyoung/bom/client/
-git commit -m "feat(bom): P0-T7 现有 BOM 匹配服务 API Client 骨架"
+$env:JAVA_HOME = "D:\Program Files\Java\jdk-17"
+mvn compile -f customer-bom-server/pom.xml -q  # 68 源文件全部编译通过
 ```
 
 ---
