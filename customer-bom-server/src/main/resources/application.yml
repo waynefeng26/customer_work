@@ -49,6 +49,8 @@ bom:
   # 现有 SpringBoot BOM 匹配服务地址
   service-url: ${BOM_SERVICE_URL:http://127.0.0.1:8080}
   service-timeout-seconds: 60
+  # ★ 匹配服务固定模板 ID（匹配服务只维护一套标准 BOM 模板，Agent 负责格式转换）
+  transform-template-id: ${BOM_TRANSFORM_TEMPLATE_ID:c1e57ffbffb34af99e22b794e92c5182}
   # 业务参数
   dept-prefixes:
     "1": "10"

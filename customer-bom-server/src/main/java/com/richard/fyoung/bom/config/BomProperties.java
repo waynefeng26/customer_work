@@ -21,6 +21,14 @@ public class BomProperties {
     /** 现有服务调用超时（秒） */
     private int serviceTimeoutSeconds = 600;
 
+    /**
+     * 匹配服务的固定转换模板 ID。
+     * <p>匹配服务只维护了一套标准 BOM 模板（字段：客户物料编码、描述/规格、封装、位号、
+     * 数量、单位、制造商名称1~10、制造商物料编码1~10 等）。
+     * Agent 在调用匹配服务之前，需要先将客户原始 Excel 转换为该模板格式。</p>
+     */
+    private String transformTemplateId = "c1e57ffbffb34af99e22b794e92c5182";
+
     /** 部门料号前缀映射：key = 部门代码（如 "2"），value = 料号前缀（如 "20"） */
     private Map<String, String> deptPrefixes = Map.of("1", "10", "2", "20");
 
