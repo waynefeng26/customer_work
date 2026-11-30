@@ -17,16 +17,19 @@ spring:
     redis:
       host: ${REDIS_HOST:127.0.0.1}
       port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
+      # 默认值与 docker-compose / customer-admin-server 的本地开发 Redis 密码一致；生产由 REDIS_PASSWORD 注入
+      password: ${REDIS_PASSWORD:123456}
 
 # Sa-Token 配置：与 admin 共享同一 Redis 实例
 sa-token:
-  token-name: satoken
+  # 必须与 customer-admin-server 的 sa-token.token-name 一致：它既是请求头名，也是 Redis 键前缀
+  # （{token-name}:login:token:{token}），不一致则 admin 签发的 token 在 BOM 这边查不到会话。
+  token-name: Authorization
   token-style: uuid
   is-share: true
   is-read-cookie: false
   is-read-header: true
-  token-prefix: Bearer
+  # 不设 token-prefix：admin 前端直接发裸 token（Authorization: <token>），不带 Bearer。
 
 # MyBatis-Plus
 mybatis-plus:
