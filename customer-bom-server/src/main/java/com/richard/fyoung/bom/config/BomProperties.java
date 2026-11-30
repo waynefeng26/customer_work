@@ -62,9 +62,9 @@ public class BomProperties {
     @Data
     public static class Llm {
         /** 模型厂商 */
-        private String provider = "dashscope";
+        private String provider = "openai";
         /** 模型名 */
-        private String name = "qwen-max";
+        private String name = "gpt-4o";
         /** API Key（空则回落环境变量 DASHSCOPE_API_KEY） */
         private String apiKey;
         /** 自定义端点 */

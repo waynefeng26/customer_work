@@ -71,8 +71,8 @@ bom:
   minio-bucket: ${BOM_MINIO_BUCKET:bom-files}
   # LLM 模型配置
   llm:
-    provider: ${BOM_LLM_PROVIDER:dashscope}
-    name: ${BOM_LLM_MODEL:qwen-max}
+    provider: ${BOM_LLM_PROVIDER:openai}
+    name: ${BOM_LLM_MODEL:gpt-4o}
     api-key: ${BOM_LLM_API_KEY:}
     base-url: ${BOM_LLM_BASE_URL:}
     temperature: 0.1

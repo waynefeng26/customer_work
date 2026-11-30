@@ -140,7 +140,14 @@ public class BomModelGateway {
                     BomProperties.Llm cfg = bomProperties.getLlm();
                     String apiKey = cfg.getApiKey();
                     if (!StringUtils.hasText(apiKey)) {
-                        apiKey = ChatModelFactory.resolveDashScopeKey(null);
+                        // OpenAI 优先读 OPENAI_API_KEY 环境变量
+                        String envKey = System.getenv("OPENAI_API_KEY");
+                        if (StringUtils.hasText(envKey)) {
+                            apiKey = envKey.trim();
+                        } else {
+                            // 兜底尝试 DashScope key（兼容多厂商切换场景）
+                            apiKey = ChatModelFactory.resolveDashScopeKey(null);
+                        }
                     }
                     GenerateOptions options = GenerateOptions.builder()
                         .temperature(cfg.getTemperature())
