@@ -47,7 +47,7 @@ mybatis-plus:
 # BOM Agent 自定义配置
 bom:
   # 现有 SpringBoot BOM 匹配服务地址
-  service-url: ${BOM_SERVICE_URL:http://127.0.0.1:8080}
+  service-url: ${BOM_SERVICE_URL:http://127.0.0.1:8080/jeecg-boot}
   service-timeout-seconds: 60
   # ★ 匹配服务固定模板 ID（匹配服务只维护一套标准 BOM 模板，Agent 负责格式转换）
   transform-template-id: ${BOM_TRANSFORM_TEMPLATE_ID:c1e57ffbffb34af99e22b794e92c5182}
@@ -66,6 +66,19 @@ bom:
   worker-poll-interval-ms: 5000
   step-timeout-minutes: 10
   llm-batch-timeout-minutes: 3
+  # MinIO 文件对外 URL 前缀（匹配服务通过此 URL 下载 Agent 转换后的标准 Excel）
+  minio-public-url: ${BOM_MINIO_PUBLIC_URL:http://127.0.0.1:9001/bom-files}
+  minio-bucket: ${BOM_MINIO_BUCKET:bom-files}
+
+# BOM 文件存储共用 starter 的 MinIO 实例（bucket 不同）
+customer-work:
+  attachment:
+    storage:
+      minio:
+        endpoint: ${MINIO_ENDPOINT:http://localhost:9001}
+        access-key: ${MINIO_ACCESS_KEY:minioadmin}
+        secret-key: ${MINIO_SECRET_KEY:minioadmin}
+        bucket: ${BOM_MINIO_BUCKET:bom-files}
 
 # Actuator
 management:

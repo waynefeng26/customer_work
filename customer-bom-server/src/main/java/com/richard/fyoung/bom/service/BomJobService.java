@@ -11,6 +11,7 @@ import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.mapper.BomFileMapper;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.bom.pipeline.BomTaskQueue;
+import com.richard.fyoung.customerwork.data.attachment.AttachmentFileStorage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -34,6 +35,7 @@ public class BomJobService {
     private final BomTaskQueue taskQueue;
     private final BomProperties properties;
     private final ObjectMapper objectMapper;
+    private final AttachmentFileStorage fileStorage;
 
     /**
      * 上传文件到 MinIO，创建 bom_file 记录，返回 fileUuid。
@@ -47,10 +49,10 @@ public class BomJobService {
         byte[] bytes = file.getBytes();
         String sha256 = sha256(bytes);
         String fileUuid = UUID.randomUUID().toString();
-        String storagePath = "bom/source/" + fileUuid + "/" + file.getOriginalFilename();
 
-        // TODO: 通过 AttachmentFileStorage 上传到 MinIO
-        // fileStorage.store(storagePath, bytes);
+        // 上传到 MinIO
+        String ext = extractExtension(file.getOriginalFilename());
+        String storagePath = fileStorage.store(bytes, fileUuid, ext);
 
         BomFileDO fileDO = new BomFileDO();
         fileDO.setFileUuid(fileUuid);
@@ -125,5 +127,11 @@ public class BomJobService {
         } catch (NoSuchAlgorithmException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    private String extractExtension(String filename) {
+        if (filename == null) return "";
+        int dot = filename.lastIndexOf('.');
+        return dot >= 0 ? filename.substring(dot + 1).toLowerCase() : "";
     }
 }

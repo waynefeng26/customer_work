@@ -16,7 +16,7 @@ import java.util.Map;
 public class BomProperties {
 
     /** 现有 SpringBoot BOM 匹配服务 URL */
-    private String serviceUrl = "http://127.0.0.1:8080";
+    private String serviceUrl = "http://127.0.0.1:8080/jeecg-boot";
 
     /** 现有服务调用超时（秒） */
     private int serviceTimeoutSeconds = 600;
@@ -61,4 +61,18 @@ public class BomProperties {
 
     /** 是否启用交叉校验 */
     private boolean enableCrossCheck = true;
+
+    /**
+     * MinIO 文件对外可访问的 URL 前缀。
+     * <p>匹配服务通过此 URL 前缀 + objectKey 下载 Agent 转换好的标准 Excel。
+     * 格式：{@code http://{host}:{port}/{bucket}}，不带尾部斜杠。</p>
+     * <p>默认值对齐 BOM docker-compose（MinIO 在 9001 端口，bucket 为 bom-files）。</p>
+     */
+    private String minioPublicUrl = "http://127.0.0.1:9001/bom-files";
+
+    /**
+     * BOM 文件专用 MinIO bucket。
+     * <p>与 starter 的 attachment bucket 分开，BOM 文件单独管理。</p>
+     */
+    private String minioBucket = "bom-files";
 }

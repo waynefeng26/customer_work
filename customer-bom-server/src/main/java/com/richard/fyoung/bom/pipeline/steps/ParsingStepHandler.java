@@ -10,10 +10,12 @@ import com.richard.fyoung.bom.mapper.BomFileMapper;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.bom.pipeline.StepHandler;
 import com.richard.fyoung.bom.pipeline.StepResult;
+import com.richard.fyoung.customerwork.data.attachment.AttachmentFileStorage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -38,6 +40,7 @@ public class ParsingStepHandler implements StepHandler {
     private final BomJobMapper jobMapper;
     private final BomFileMapper fileMapper;
     private final ObjectMapper objectMapper;
+    private final AttachmentFileStorage fileStorage;
 
     @Override
     public StepResult execute(BomJobDO job) {
@@ -46,9 +49,9 @@ public class ParsingStepHandler implements StepHandler {
             BomFileDO file = fileMapper.selectById(job.getSourceFileId());
             if (file == null) return StepResult.failed("源文件记录不存在");
 
-            // TODO: 从 MinIO 读取文件流
-            // InputStream excelStream = fileStorage.loadAsStream(file.getStoragePath());
-            InputStream excelStream = InputStream.nullInputStream(); // P1 占位
+            // 从 MinIO 读取文件
+            byte[] fileBytes = fileStorage.read(file.getStoragePath());
+            InputStream excelStream = new ByteArrayInputStream(fileBytes);
 
             // 2. 解析列头
             ExcelParseResult parseResult = excelConvertService.parseHeaders(

@@ -18,12 +18,14 @@ import com.richard.fyoung.bom.mapper.BomFileMapper;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.bom.pipeline.BomJobStateMachine;
 import com.richard.fyoung.bom.pipeline.BomTaskQueue;
+import com.richard.fyoung.customerwork.data.attachment.AttachmentFileStorage;
 import cn.dev33.satoken.stp.StpUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -46,6 +48,7 @@ public class MappingService {
     private final BomServiceClient bomServiceClient;
     private final BomProperties bomProperties;
     private final ObjectMapper objectMapper;
+    private final AttachmentFileStorage fileStorage;
 
     /**
      * 获取任务的列映射信息（供页面展示）。
@@ -93,9 +96,8 @@ public class MappingService {
 
         // 2. 格式转换：生成标准模板 Excel
         BomFileDO sourceFile = fileMapper.selectById(job.getSourceFileId());
-        // TODO: 从 MinIO 读取源文件
-        // InputStream sourceStream = fileStorage.loadAsStream(sourceFile.getStoragePath());
-        InputStream sourceStream = InputStream.nullInputStream(); // P1 占位
+        byte[] sourceBytes = fileStorage.read(sourceFile.getStoragePath());
+        InputStream sourceStream = new ByteArrayInputStream(sourceBytes);
 
         ColumnMappingResult colMapping = new ColumnMappingResult();
         colMapping.setMapping(request.getMappings());
@@ -106,9 +108,11 @@ public class MappingService {
             sourceStream, sourceFile.getOriginalName(), colMapping);
 
         // 3. 上传标准 Excel 到 MinIO
-        String standardPath = "bom/standard/" + job.getJobUuid() + "/standard.xlsx";
-        // TODO: fileStorage.store(standardPath, standardExcel);
-        String fileUrl = standardPath; // P1 占位，实际应为 MinIO URL
+        String standardObjectKey = "bom/standard/" + job.getJobUuid() + "/standard.xlsx";
+        fileStorage.storeAt(standardObjectKey, standardExcel);
+
+        // 构造匹配服务可下载的 URL
+        String fileUrl = bomProperties.getMinioPublicUrl() + "/" + standardObjectKey;
 
         // 4. 调用匹配服务
         CreateBomRequest bomRequest = CreateBomRequest.builder()
