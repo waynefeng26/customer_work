@@ -69,6 +69,15 @@ bom:
   # MinIO 文件对外 URL 前缀（匹配服务通过此 URL 下载 Agent 转换后的标准 Excel）
   minio-public-url: ${BOM_MINIO_PUBLIC_URL:http://127.0.0.1:9001/bom-files}
   minio-bucket: ${BOM_MINIO_BUCKET:bom-files}
+  # LLM 模型配置
+  llm:
+    provider: ${BOM_LLM_PROVIDER:dashscope}
+    name: ${BOM_LLM_MODEL:qwen-max}
+    api-key: ${BOM_LLM_API_KEY:}
+    base-url: ${BOM_LLM_BASE_URL:}
+    temperature: 0.1
+    max-tokens: 4096
+    timeout-seconds: 60
 
 # BOM 文件存储共用 starter 的 MinIO 实例（bucket 不同）
 customer-work:

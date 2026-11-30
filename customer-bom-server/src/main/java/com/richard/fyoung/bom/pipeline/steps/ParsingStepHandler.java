@@ -82,20 +82,35 @@ public class ParsingStepHandler implements StepHandler {
             progress.put("step", "MAPPING");
             progress.put("sheets", parseResult.getSheets());
             progress.put("headerCandidates", parseResult.getHeaderCandidates());
-            progress.put("columnMapping", Map.of(
-                "source", mappingResult.getSource().name(),
-                "confidence", mappingResult.getConfidence(),
-                "headerSignature", mappingResult.getHeaderSignature()
-            ));
+            Map<String, Object> colMeta = new LinkedHashMap<>();
+            colMeta.put("source", mappingResult.getSource().name());
+            colMeta.put("confidence", mappingResult.getConfidence());
+            if (mappingResult.getHeaderSignature() != null) {
+                colMeta.put("headerSignature", mappingResult.getHeaderSignature());
+            }
+            if (mappingResult.getProfileId() != null) {
+                colMeta.put("profileId", mappingResult.getProfileId());
+            }
+            if (mappingResult.getUnmappedColumns() != null
+                    && !mappingResult.getUnmappedColumns().isEmpty()) {
+                colMeta.put("unmappedColumns", mappingResult.getUnmappedColumns());
+            }
+            progress.put("columnMapping", colMeta);
             job.setProgress(objectMapper.writeValueAsString(progress));
 
-            // 如果映射来源为 PROFILE 且置信度高，预填列映射
-            if (mappingResult.getConfidence() > 0.8 && mappingResult.getMapping() != null) {
+            // 如果映射来源为 PROFILE 且置信度高，或 AI 推断成功，预填列映射
+            if (mappingResult.getConfidence() > 0.5 && mappingResult.getMapping() != null
+                    && !mappingResult.getMapping().isEmpty()) {
                 job.setColumnMapping(objectMapper.writeValueAsString(mappingResult.getMapping()));
-                log.info("job {} column mapping inferred: source={}, confidence={}",
-                    job.getJobUuid(), mappingResult.getSource(), mappingResult.getConfidence());
+                if (mappingResult.getProfileId() != null) {
+                    job.setProfileId(mappingResult.getProfileId());
+                }
+                log.info("job {} column mapping inferred: source={}, confidence={}, mappedCols={}",
+                    job.getJobUuid(), mappingResult.getSource(),
+                    mappingResult.getConfidence(), mappingResult.getMapping().size());
             } else {
-                log.info("job {} low confidence mapping, need user confirmation", job.getJobUuid());
+                log.info("job {} low confidence mapping ({}), need user confirmation",
+                    job.getJobUuid(), mappingResult.getConfidence());
             }
 
             job.setUpdatedAt(LocalDateTime.now());

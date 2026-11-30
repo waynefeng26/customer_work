@@ -56,6 +56,27 @@ public class BomProperties {
     /** 文件大小上限（字节），默认 20MB */
     private long maxFileSizeBytes = 20 * 1024 * 1024;
 
+    /** BOM Agent LLM 配置 */
+    private final Llm llm = new Llm();
+
+    @Data
+    public static class Llm {
+        /** 模型厂商 */
+        private String provider = "dashscope";
+        /** 模型名 */
+        private String name = "qwen-max";
+        /** API Key（空则回落环境变量 DASHSCOPE_API_KEY） */
+        private String apiKey;
+        /** 自定义端点 */
+        private String baseUrl = "";
+        /** 温度 */
+        private double temperature = 0.1;
+        /** 最大 token */
+        private int maxTokens = 4096;
+        /** 超时秒数 */
+        private int timeoutSeconds = 60;
+    }
+
     /** 是否启用参数匹配（第 4 级） */
     private boolean enableParamMatch = true;
 
