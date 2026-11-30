@@ -18,4 +18,5 @@ target/
 handdrawn/
 .claude
 CLAUDE.local.md
+.superpowers/
 
