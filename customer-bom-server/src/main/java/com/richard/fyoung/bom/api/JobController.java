@@ -1,10 +1,14 @@
 package com.richard.fyoung.bom.api;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import com.richard.fyoung.bom.domain.dto.BomErrorCode;
 import com.richard.fyoung.bom.domain.dto.BomResponse;
 import com.richard.fyoung.bom.domain.dto.CreateJobRequest;
 import com.richard.fyoung.bom.domain.dto.JobDetailResponse;
+import com.richard.fyoung.bom.service.BomJobService;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -16,36 +20,49 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.Map;
 
-/** 转换任务接口（编排器骨架，P1 阶段实现）。 */
+/** 转换任务接口。 */
+@Slf4j
 @RestController
 @RequestMapping("/api/bom/jobs")
+@RequiredArgsConstructor
 public class JobController {
+
+    private final BomJobService bomJobService;
 
     @SaCheckPermission("bom:create")
     @PostMapping
     public BomResponse<Map<String, String>> createJob(@Valid @RequestBody CreateJobRequest request) {
-        return BomResponse.error(50001, "Not implemented yet");
+        try {
+            String jobUuid = bomJobService.createJob(request.getFileUuid(), request);
+            return BomResponse.ok(Map.of("jobUuid", jobUuid));
+        } catch (IllegalArgumentException e) {
+            return BomResponse.error(BomErrorCode.PARAM_INVALID);
+        } catch (Exception e) {
+            log.error("createJob failed", e);
+            return BomResponse.error(BomErrorCode.INTERNAL_ERROR);
+        }
     }
 
+    // Task 9 实现完整查询/取消/重试方法
     @GetMapping
     public BomResponse<List<JobDetailResponse>> listJobs(
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize) {
-        return BomResponse.error(50001, "Not implemented yet");
+        return BomResponse.error(50001, "Not implemented yet — see Task 9");
     }
 
     @GetMapping("/{jobUuid}")
     public BomResponse<JobDetailResponse> getJob(@PathVariable String jobUuid) {
-        return BomResponse.error(50001, "Not implemented yet");
+        return BomResponse.error(50001, "Not implemented yet — see Task 9");
     }
 
     @PostMapping("/{jobUuid}/cancel")
     public BomResponse<Void> cancelJob(@PathVariable String jobUuid) {
-        return BomResponse.error(50001, "Not implemented yet");
+        return BomResponse.error(50001, "Not implemented yet — see Task 9");
     }
 
     @PostMapping("/{jobUuid}/retry")
     public BomResponse<Void> retryJob(@PathVariable String jobUuid) {
-        return BomResponse.error(50001, "Not implemented yet");
+        return BomResponse.error(50001, "Not implemented yet — see Task 9");
     }
 }
