@@ -19,7 +19,7 @@ public class BomProperties {
     private String serviceUrl = "http://127.0.0.1:8080";
 
     /** 现有服务调用超时（秒） */
-    private int serviceTimeoutSeconds = 60;
+    private int serviceTimeoutSeconds = 600;
 
     /** 部门料号前缀映射：key = 部门代码（如 "2"），value = 料号前缀（如 "20"） */
     private Map<String, String> deptPrefixes = Map.of("1", "10", "2", "20");
