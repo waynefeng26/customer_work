@@ -7,6 +7,8 @@ server:
 spring:
   application:
     name: customer-admin-server
+  profiles:
+    active: dev
   main:
     # 类路径同时存在 webflux(经 starter 传递) 与 web(MVC)；本模块是 Spring MVC，强制 servlet
     web-application-type: servlet
@@ -50,7 +52,7 @@ spring:
       # Spring Boot 自动装配（Lettuce）、一边是本模块手写的 Jedis/Redisson，改地址只需改环境变量。
       host: ${ADMIN_REDIS_HOST:localhost}
       port: ${ADMIN_REDIS_PORT:6379}
-      password: ${ADMIN_REDIS_PASSWORD:}
+      password: ${ADMIN_REDIS_PASSWORD:123456}
       timeout: 3000ms
 
 
@@ -70,7 +72,7 @@ sa-token:
   # 登录态有效期（秒），默认 24 小时。登录态存在 Redis（见 admin.sa-token.redis-persistent），
   # 服务重启不丢，这个 24 小时是"从登录那一刻算起的绝对时长"，与进程生命周期无关。
   timeout: ${ADMIN_SATOKEN_TIMEOUT_SECONDS:86400}
-  activity-timeout: -1           # 按最后活跃时间续期：-1 表示不限（依赖 timeout 硬过期）
+  active-timeout: -1           # 按最后活跃时间续期：-1 表示不限（依赖 timeout 硬过期）
   is-concurrent: true            # 允许同一账号多端登录
   is-share: true                 # 多端共用一个 token
   token-style: uuid

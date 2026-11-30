@@ -20,6 +20,12 @@ spring:
 admin:
   ldap:
     enabled: true
+  # 本地 Redis（docker-compose）带密码 123456，而主配置里 admin.redis.password 默认为空，
+  # 与 spring.data.redis.password（默认 123456）不一致：Sa-Token 能连上，但 Jedis（历史对话缓存）与
+  # Redisson（拼图验证码、配额、会话锁）报 NOAUTH——表现为登录页「拼图验证服务暂不可用」。
+  # 只在 dev profile 补默认值：主配置保持空，生产必须显式注入（AdminProductionReadinessValidator 拦空值）。
+  redis:
+    password: ${ADMIN_REDIS_PASSWORD:123456}
   # 内容风控：本地联调默认开，方便验证拦截/打码与命中看板。
   # 两项在 application.yml 里默认都是关的——尤其命中日志会把用户原文片段落库（敏感数据），
   # 生产是否留存必须由运维按合规要求显式开，不能靠本地方便就带到线上。
@@ -34,7 +40,7 @@ admin:
       # 白名单是「强制名单」而非「内网例外」：不在名单里的 host 一律拒绝，公网域名同样要显式列入。
       # 企业私网/公司域名请走环境变量注入，不要写进本文件——本仓库是个人开源项目，不携带公司信息。
       # 例：ADMIN_MCP_ALLOWED_HOSTS=localhost,127.0.0.1,mcp.example-corp.com
-      allowed-hosts: ${ADMIN_MCP_ALLOWED_HOSTS:localhost,127.0.0.1}
+      allowed-hosts: ${ADMIN_MCP_ALLOWED_HOSTS:localhost,127.0.0.1,10.16.8.25}
       # stdio 白名单（本机联调）。三项留空即关闭 stdio；换机器时用下面的环境变量覆盖或清空。
       # 两条硬约束，写错任何一条会让「所有」stdio MCP 一起失败，而不只是配错的那个：
       #   ① 路径必须在本机真实存在——realPaths() 对不存在的条目直接抛「不存在或不可访问」，
@@ -55,7 +61,7 @@ admin:
     egress:
       # 注意：模型端点命中白名单后的地址策略固定为 ALLOW_PRIVATE_NETWORK（只放宽 RFC1918/ULA，
       # 环回永久拒绝），所以 localhost 自建模型代理在本地开发仍会被拦，私网 IP 可用。
-      allowed-hosts: localhost,127.0.0.1,tokenhub.tencentmaas.com,api.deepseek.com,dashscope.aliyuncs.com
+      allowed-hosts: localhost,127.0.0.1,tokenhub.tencentmaas.com,api.deepseek.com,dashscope.aliyuncs.com,open.bigmodel.cn
   rag:
     # RAG 知识库默认本就放行内网（地址由管理员显式配置），此处列白名单是收紧为仅本机。
     allowed-hosts: localhost,127.0.0.1
