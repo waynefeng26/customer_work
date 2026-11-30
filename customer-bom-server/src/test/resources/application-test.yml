@@ -6,10 +6,23 @@ spring:
     password:
   flyway:
     enabled: false
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema-h2.sql
   data:
     redis:
       host: localhost
       port: 6379
+
+# 测试环境 mapper: 只加载 test-classes 的 H2 兼容版，不加载 main 的 MySQL 版
+mybatis-plus:
+  mapper-locations: classpath:mapper/**/*.xml
+
+# H2 不支持 CAST AS BINARY 租户过滤，测试禁用
+bom:
+  tenant:
+    enabled: false
 
 sa-token:
   token-name: satoken

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.richard.fyoung.bom.mapper.BomTaskMapper">
+
+    <!-- H2 兼容版：不使用 FOR UPDATE SKIP LOCKED（测试环境单线程无需锁） -->
+    <select id="pollAndLock" resultType="com.richard.fyoung.bom.domain.entity.BomTaskDO">
+        SELECT t.* FROM bom_task t
+        WHERE t.status = 'QUEUED'
+          AND t.run_after &lt;= CURRENT_TIMESTAMP()
+        ORDER BY t.priority, t.id
+        LIMIT 1
+    </select>
+
+    <update id="recoverStaleTasks">
+        UPDATE bom_task
+        SET status = 'QUEUED', locked_by = NULL, locked_at = NULL
+        WHERE status = 'RUNNING'
+          AND locked_at &lt; DATEADD('MINUTE', -#{timeoutMinutes} * 2, CURRENT_TIMESTAMP())
+    </update>
+
+</mapper>
