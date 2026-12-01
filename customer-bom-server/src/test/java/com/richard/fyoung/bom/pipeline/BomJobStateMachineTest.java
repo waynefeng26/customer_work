@@ -25,8 +25,10 @@ class BomJobStateMachineTest {
         "MATCHING_DET, ASSEMBLING, true",
         "MATCHING_DET, MATCHING_PARAM, true",
         "MATCHING_DET, FAILED, true",
-        "ASSEMBLING, REVIEW_READY, true",
+        "ASSEMBLING, HISTORY_DET, true",
         "ASSEMBLING, FAILED, true",
+        "HISTORY_DET, REVIEW_READY, true",
+        "HISTORY_DET, FAILED, true",
         "REVIEW_READY, REVIEW_PROCESSING, true",
         "REVIEW_READY, CANCELLED, true",
         "REVIEW_READY, COMPLETED, false",
@@ -45,7 +47,7 @@ class BomJobStateMachineTest {
     @Test
     void p1_mvp_happy_path_all_transitions_legal() {
         String[] path = {"CREATED", "PARSING", "MAPPING", "MAPPING_PENDING",
-                         "MATCHING_DET", "ASSEMBLING", "REVIEW_READY"};
+                         "MATCHING_DET", "ASSEMBLING", "HISTORY_DET", "REVIEW_READY"};
         for (int i = 0; i < path.length - 1; i++) {
             assertTrue(sm.canTransition(path[i], path[i + 1]),
                 String.format("P1 MVP path: %s → %s should be legal", path[i], path[i + 1]));
@@ -56,7 +58,8 @@ class BomJobStateMachineTest {
     void full_path_with_param_matching_legal() {
         String[] path = {"CREATED", "PARSING", "MAPPING", "MAPPING_PENDING",
                          "MATCHING_DET", "MATCHING_PARAM", "ADJUDICATING",
-                         "ASSEMBLING", "REVIEW_READY", "REVIEW_PROCESSING", "COMPLETED"};
+                         "ASSEMBLING", "HISTORY_DET", "REVIEW_READY",
+                         "REVIEW_PROCESSING", "COMPLETED"};
         for (int i = 0; i < path.length - 1; i++) {
             assertTrue(sm.canTransition(path[i], path[i + 1]),
                 String.format("Full path: %s → %s should be legal", path[i], path[i + 1]));
@@ -81,7 +84,9 @@ class BomJobStateMachineTest {
         assertTrue(sm.isWorkerStep("PARSING"));
         assertTrue(sm.isWorkerStep("MAPPING"));
         assertTrue(sm.isWorkerStep("MATCHING_DET"));
+        assertTrue(sm.isWorkerStep("MATCHING_PARAM"));
         assertTrue(sm.isWorkerStep("ASSEMBLING"));
+        assertTrue(sm.isWorkerStep("HISTORY_DET"));
         assertFalse(sm.isWorkerStep("MAPPING_PENDING"));
         assertFalse(sm.isWorkerStep("REVIEW_READY"));
         assertFalse(sm.isWorkerStep("CREATED"));

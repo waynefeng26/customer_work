@@ -55,6 +55,7 @@ public class BomJobStateMachine {
         "PARSING",           "parsingStepHandler",
         "MAPPING",           "mappingStepHandler",
         "MATCHING_DET",      "matchingDetStepHandler",
+        "MATCHING_PARAM",    "matchingParamStepHandler",
         "ASSEMBLING",        "assemblingStepHandler",
         "HISTORY_DET",       "historyDetStepHandler"
     );

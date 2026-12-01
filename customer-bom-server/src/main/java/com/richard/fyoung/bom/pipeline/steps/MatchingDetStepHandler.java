@@ -6,6 +6,7 @@ import com.richard.fyoung.bom.client.BomServiceClient;
 import com.richard.fyoung.bom.client.dto.BomStatusResponse;
 import com.richard.fyoung.bom.client.dto.EarlyBomPageResponse;
 import com.richard.fyoung.bom.client.dto.EarlyBomQuery;
+import com.richard.fyoung.bom.config.BomProperties;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.bom.pipeline.StepHandler;
@@ -38,6 +39,7 @@ public class MatchingDetStepHandler implements StepHandler {
 
     private final BomServiceClient bomServiceClient;
     private final BomJobMapper jobMapper;
+    private final BomProperties bomProperties;
     private final ObjectMapper objectMapper;
 
     private static final int POLL_INTERVAL_MS = 3000;
@@ -124,6 +126,12 @@ public class MatchingDetStepHandler implements StepHandler {
             log.info("job {} matching result: total={}, matched={}, unmatched={}",
                 job.getJobUuid(), totalRows, matchedRows, unmatchedRows);
 
+            // P4：有未匹配行且启用参数匹配时，走 MATCHING_PARAM
+            boolean hasGray = unmatchedRows > 0;
+            boolean paramEnabled = bomProperties.isEnableParamMatch();
+            if (hasGray && paramEnabled) {
+                return StepResult.success("MATCHING_PARAM");
+            }
             return StepResult.success("ASSEMBLING");
 
         } catch (InterruptedException e) {
