@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS bom_match_result (
   filtered_out     CLOB DEFAULT NULL,
   review_decision  VARCHAR(16) DEFAULT NULL,
   final_material_code VARCHAR(32) DEFAULT NULL,
+  reviewer_comment CLOB DEFAULT NULL,
   cust_material_no VARCHAR(128) DEFAULT NULL,
   mpn_a            VARCHAR(255) DEFAULT NULL,
   description      VARCHAR(512) DEFAULT NULL,

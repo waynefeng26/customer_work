@@ -37,9 +37,10 @@ class EntityDdlConsistencyTest {
     @Test
     void entityFields_matchDdlColumns() throws IOException {
         Map<String, Set<String>> ddl = ddlColumns("db/migration/V1__init_agent_core_tables.sql");
-        // V3 和 V5 通过 ALTER TABLE 给 bom_match_result 加了列
+        // V3, V5, V7 通过 ALTER TABLE 给 bom_match_result 加了列
         addAlterTableColumns(ddl, "db/migration/V3__match_result_customer_fields.sql");
         addAlterTableColumns(ddl, "db/migration/V5__enhancement_layer.sql");
+        addAlterTableColumns(ddl, "db/migration/V7__review_output.sql");
         assertEquals(ddl.size(), ENTITIES.size(), "V1 每张表都应有对应 Entity");
 
         for (Class<?> entity : ENTITIES) {

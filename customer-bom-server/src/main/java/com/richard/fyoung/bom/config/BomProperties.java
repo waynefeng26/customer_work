@@ -82,6 +82,9 @@ public class BomProperties {
     /** 是否启用交叉校验 */
     private boolean enableCrossCheck = true;
 
+    /** 是否启用结果回写到现有匹配服务（supplement API 未确认前保持关闭） */
+    private boolean enableSupplementWriteback = false;
+
     /**
      * MinIO 文件对外可访问的 URL 前缀。
      * <p>匹配服务通过此 URL 前缀 + objectKey 下载 Agent 转换好的标准 Excel。

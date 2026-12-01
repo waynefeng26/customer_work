@@ -62,7 +62,8 @@ public class BomJobStateMachine {
         Map.entry("ASSEMBLING",        "assemblingStepHandler"),
         Map.entry("HISTORY_DET",       "historyDetStepHandler"),
         Map.entry("CROSS_CHECK",       "crossCheckStepHandler"),
-        Map.entry("RISK_GRADING",      "riskGradingStepHandler")
+        Map.entry("RISK_GRADING",      "riskGradingStepHandler"),
+        Map.entry("REVIEW_PROCESSING", "reviewProcessingStepHandler")
     );
 
     /**

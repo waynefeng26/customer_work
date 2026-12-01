@@ -277,8 +277,21 @@ class BomServiceClientWireMockTest {
     // ===================== P3/P4/P6 阶段方法 =====================
 
     @Test
-    void supplementResult_throwsNotImplemented() {
-        assertThrows(UnsupportedOperationException.class,
+    void supplementResult_success() {
+        wireMock.stubFor(post(urlPathEqualTo("/bom/bmHetEarlyBom/supplement"))
+            .willReturn(okJson("{\"code\":0,\"message\":\"ok\"}")));
+
+        var result = client.supplementResult("bom-123", new SupplementRequest());
+        assertNotNull(result);
+        assertEquals("ok", result.get("message"));
+    }
+
+    @Test
+    void supplementResult_serverError_throwsBomServiceException() {
+        wireMock.stubFor(post(urlPathEqualTo("/bom/bmHetEarlyBom/supplement"))
+            .willReturn(serverError()));
+
+        assertThrows(BomServiceException.class,
             () -> client.supplementResult("bom-123", new SupplementRequest()));
     }
 

@@ -135,8 +135,20 @@ public class BomServiceClient {
 
     // ==================== Agent 增强写回（P3/P4/P6 阶段实现） ====================
 
+    @SuppressWarnings("unchecked")
     public Map<String, Object> supplementResult(String bomId, SupplementRequest request) {
-        throw new UnsupportedOperationException("supplementResult: P3/P4 阶段实现");
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(
+                    "/bom/bmHetEarlyBom/supplement?bomId=" + bomId,
+                    HttpMethod.POST, new HttpEntity<>(request), Map.class);
+            Map<String, Object> body = response.getBody();
+            log.info("supplementResult for bomId={}: {}", bomId,
+                    body != null ? body.getOrDefault("message", "ok") : "null");
+            return body != null ? body : Map.of();
+        } catch (HttpClientErrorException | HttpServerErrorException e) {
+            throw new BomServiceException("supplementResult failed: " + e.getStatusCode(),
+                    e.getStatusCode().value(), e.getResponseBodyAsString());
+        }
     }
 
     public Map<String, Object> writeEarlyBom(String bomId, String reviewId) {
