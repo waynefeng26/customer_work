@@ -110,7 +110,7 @@ public class AssemblingStepHandler implements StepHandler {
             log.info("job {} assembling done: {} total, {} green, {} gray",
                 job.getJobUuid(), allResults.size(), greenRows, grayRows);
 
-            return StepResult.success("REVIEW_READY");
+            return StepResult.success("HISTORY_DET");
 
         } catch (Exception e) {
             log.error("ASSEMBLING step failed for job {}", job.getJobUuid(), e);
@@ -140,6 +140,13 @@ public class AssemblingStepHandler implements StepHandler {
             r.setReasonText("Level 1~3 确定性匹配未命中，待 Level 0/4 增强");
         }
         r.setMajor(row.getMajor() != null ? row.getMajor() : "MAIN");
+
+        // P3 冗余客户侧字段，供历史沉淀使用
+        r.setCustMaterialNo(row.getCustMaterialNo());
+        r.setMpnA(row.getMpnA());
+        r.setDescription(row.getDescription());
+        r.setWrapper(row.getWrapper());
+
         return r;
     }
 

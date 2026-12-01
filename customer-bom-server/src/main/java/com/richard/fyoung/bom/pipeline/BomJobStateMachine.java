@@ -30,7 +30,7 @@ public class BomJobStateMachine {
      * 合法的状态转换表。
      * key = 当前状态, value = 允许转换到的状态集合。
      */
-    static final Map<String, Set<String>> TRANSITIONS = Map.ofEntries(
+    public static final Map<String, Set<String>> TRANSITIONS = Map.ofEntries(
         Map.entry("CREATED",           Set.of("PARSING", "CANCELLED")),
         Map.entry("PARSING",           Set.of("MAPPING", "FAILED")),
         Map.entry("MAPPING",           Set.of("MAPPING_PENDING", "FAILED")),
@@ -38,7 +38,8 @@ public class BomJobStateMachine {
         Map.entry("MATCHING_DET",      Set.of("MATCHING_PARAM", "ASSEMBLING", "FAILED")),
         Map.entry("MATCHING_PARAM",    Set.of("ADJUDICATING", "ASSEMBLING", "FAILED")),
         Map.entry("ADJUDICATING",      Set.of("ASSEMBLING", "FAILED")),
-        Map.entry("ASSEMBLING",        Set.of("REVIEW_READY", "FAILED")),
+        Map.entry("ASSEMBLING",        Set.of("HISTORY_DET", "FAILED")),
+        Map.entry("HISTORY_DET",       Set.of("REVIEW_READY", "FAILED")),
         Map.entry("REVIEW_READY",      Set.of("REVIEW_PROCESSING", "CANCELLED")),
         Map.entry("REVIEW_PROCESSING", Set.of("COMPLETED", "FAILED")),
         Map.entry("COMPLETED",         Set.of("REVIEW_PROCESSING")),
@@ -54,7 +55,8 @@ public class BomJobStateMachine {
         "PARSING",           "parsingStepHandler",
         "MAPPING",           "mappingStepHandler",
         "MATCHING_DET",      "matchingDetStepHandler",
-        "ASSEMBLING",        "assemblingStepHandler"
+        "ASSEMBLING",        "assemblingStepHandler",
+        "HISTORY_DET",       "historyDetStepHandler"
     );
 
     /**

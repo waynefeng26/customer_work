@@ -39,4 +39,10 @@ public class BomMatchResultDO {
     private String filteredOut;
     private String reviewDecision;
     private String finalMaterialCode;
+
+    // P3 冗余客户侧字段（ASSEMBLING 从 EarlyBomRow 填充，供历史沉淀使用）
+    private String custMaterialNo;
+    private String mpnA;
+    private String description;
+    private String wrapper;
 }
