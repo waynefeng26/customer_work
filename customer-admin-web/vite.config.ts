@@ -61,7 +61,12 @@ export default defineConfig({
     // 跟浏览器用什么地址访问 Vite 无关，不用跟着改。
     host: '0.0.0.0',
     proxy: {
-      // 开发期把 /api 代理到 customer-admin-server，避免 CORS，与生产反向代理路径保持一致
+      // BOM Agent API（优先匹配，转发到 bom-server:8083；必须在通用 /api 之前）
+      '/api/bom': {
+        target: 'http://localhost:8083',
+        changeOrigin: true,
+      },
+      // 其余 admin API
       '/api': {
         target: 'http://localhost:8082',
         changeOrigin: true,

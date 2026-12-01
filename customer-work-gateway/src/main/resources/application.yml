@@ -26,6 +26,13 @@ spring:
     gateway:
       # 路由规则：按路径前缀反向代理，StripPrefix=1 去掉网关前缀后转发给后端真实路径。
       routes:
+        # BOM Agent API：/bom/api/bom/jobs → customer-bom-server:8083 的 /api/bom/jobs
+        - id: customer-bom-server
+          uri: ${BOM_SERVER_URI:http://localhost:8083}
+          predicates:
+            - Path=/bom/**
+          filters:
+            - StripPrefix=1
         # 后台管理 API：/admin/api/system/user → lb://customer-admin-server 的 /api/system/user
         - id: customer-admin-server
           uri: lb://customer-admin-server
