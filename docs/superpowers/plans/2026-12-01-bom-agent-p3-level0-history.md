@@ -143,10 +143,75 @@ for (BomMatchResultDO result : grayResults) {
 }
 ```
 
-**历史查找优先级**（同设计文档 §7.6）：
-1. `customer_code` + `cust_material_no`（精确，最高优先）
-2. `customer_code` + `mpn_norm`（MPN 匹配）
-3. 多条命中时取 `confirmed_at` 最新的
+**历史查找优先级**（三级递降）：
+
+| 优先级 | 匹配键 | 命中后风险等级 | 是否需用户再确认 | 原因代码 |
+|--------|--------|---------------|-----------------|---------|
+| 1（最高） | `customer_code` + `cust_material_no` | **GREEN** | 否（自动确认） | `R_HIST` |
+| 2 | `customer_code` + `mpn_norm` | **GREEN** | 否（自动确认） | `R_HIST_MPN` |
+| 3（最低） | `customer_code` + `desc_hash` | **YELLOW** ⚠️ | **是（需用户确认）** | `R_HIST_DESC` |
+
+> **第 3 级设计说明**：描述匹配属于"模糊匹配"——同一描述文字可能对应不同物料（不同封装/精度/电压等级），
+> 仅凭描述文本一致不能确保料号正确，因此命中后**不升级为 GREEN**，而是标记为 **YELLOW（黄色风险）**，
+> 附带"历史描述匹配，请确认"提示，用户在审核环节需明确确认或改选。
+>
+> `desc_hash` 计算方式：`SHA-1(normalize(description) + "|" + normalize(wrapper))`，
+> 即描述+封装归一化后拼接取哈希，保证同一物料在不同格式下的描述可以命中。
+
+**匹配逻辑伪码**：
+```java
+// 对每一行 GRAY 结果，按优先级依次尝试
+BomMatchHistoryDO history = null;
+String matchBy = null;
+
+// 优先级 1: 客户物料编码（精确匹配 → GREEN）
+if (hasText(custMaterialNo)) {
+    history = findByCustMaterialNo(customerCode, custMaterialNo);
+    matchBy = "CUST_NO";
+}
+
+// 优先级 2: MPN（精确匹配 → GREEN）
+if (history == null && hasText(mpnA)) {
+    history = findByMpnNorm(customerCode, normalize(mpnA));
+    matchBy = "MPN";
+}
+
+// 优先级 3: 描述+封装哈希（模糊匹配 → YELLOW，需用户确认）
+if (history == null && hasText(description)) {
+    String descHash = computeDescHash(description, wrapper);
+    history = findByDescHash(customerCode, descHash);
+    matchBy = "DESC";
+}
+
+if (history != null) {
+    // 写候选
+    writeCandidateAndUpdateResult(result, history, matchBy);
+}
+```
+
+```java
+// 根据匹配方式决定风险等级
+private void writeCandidateAndUpdateResult(BomMatchResultDO result,
+        BomMatchHistoryDO history, String matchBy) {
+    // ... 写 candidate ...
+
+    if ("DESC".equals(matchBy)) {
+        // 描述匹配：YELLOW 风险，需用户确认
+        result.setRiskLevel("YELLOW");
+        result.setMatchStatus(1);
+        result.setReasonCodes("[\"R_HIST_DESC\"]");
+        result.setReasonText("历史描述匹配（请确认）: " + history.getDecision());
+    } else {
+        // 客户物料编码 / MPN 匹配：GREEN，自动确认
+        result.setRiskLevel("GREEN");
+        result.setMatchStatus(1);
+        String code = "CUST_NO".equals(matchBy) ? "R_HIST" : "R_HIST_MPN";
+        result.setReasonCodes("[\"" + code + "\"]");
+        result.setReasonText("历史确认复用: " + history.getDecision());
+    }
+    resultMapper.updateById(result);
+}
+```
 
 **方法签名**：
 ```java
@@ -159,17 +224,33 @@ public HistoryMatchSummary matchFromHistory(Long jobId, String customerCode)
 public class HistoryMatchSummary {
     private int totalGrayRows;
     private int matchedByHistory;
-    private int matchedByCustNo;
-    private int matchedByMpn;
+    private int matchedByCustNo;     // GREEN
+    private int matchedByMpn;        // GREEN
+    private int matchedByDesc;       // YELLOW（需用户确认）
+}
+```
+
+**desc_hash 计算方法**（`Level0HistoryMatcher` 内部）：
+```java
+/**
+ * 计算描述+封装归一化哈希。
+ * <p>归一化：小写、去首尾空白、去多余空格、去全角/半角差异后，
+ * description + "|" + wrapper 拼接取 SHA-1。</p>
+ */
+static String computeDescHash(String description, String wrapper) {
+    String norm = normalize(description) + "|" + normalize(wrapper);
+    return sha1(norm);
 }
 ```
 
 **验收标准**：
-- [ ] 按客户物料编码查到有效历史记录时，写入 candidate + 升级 result
-- [ ] 按 MPN 查到时同上（优先级低于客户物料编码）
+- [ ] 按客户物料编码查到有效历史记录时，写入 candidate + 升级 result 为 **GREEN**
+- [ ] 按 MPN 查到时，升级为 **GREEN**（优先级低于客户物料编码）
+- [ ] 按描述哈希查到时，升级为 **YELLOW**（需用户确认），reason 标记 `R_HIST_DESC`
+- [ ] 三级优先级递降：有更高优先级命中时不走低优先级
 - [ ] `is_valid=false` 的历史记录不参与匹配
 - [ ] 一行只取一条最新历史记录，不重复匹配
-- [ ] 返回匹配统计
+- [ ] 返回分类统计（GREEN/YELLOW 分开计数）
 
 ---
 
@@ -192,17 +273,22 @@ public StepResult execute(BomJobDO job) {
         "totalGray", summary.getTotalGrayRows(),
         "matched", summary.getMatchedByHistory(),
         "byCustNo", summary.getMatchedByCustNo(),
-        "byMpn", summary.getMatchedByMpn()
+        "byMpn", summary.getMatchedByMpn(),
+        "byDesc", summary.getMatchedByDesc(),
+        "yellowRows", summary.getMatchedByDesc()  // 描述匹配产生的 YELLOW 行数
     ));
     job.setProgress(objectMapper.writeValueAsString(progress));
 
-    // 更新 stats
+    // 更新 stats：GREEN 增量 = 客户物料编码 + MPN，YELLOW 增量 = 描述匹配
     Map<String, Object> stats = readStats(job);
+    int greenInc = summary.getMatchedByCustNo() + summary.getMatchedByMpn();
+    int yellowInc = summary.getMatchedByDesc();
     stats.put("historyMatchedRows", summary.getMatchedByHistory());
+    stats.put("historyYellowRows", yellowInc);
     long previousGray = stats.get("grayRows") != null ? ((Number) stats.get("grayRows")).longValue() : 0;
     stats.put("grayRows", previousGray - summary.getMatchedByHistory());
-    stats.put("greenRows", ((Number) stats.getOrDefault("greenRows", 0L)).longValue()
-        + summary.getMatchedByHistory());
+    stats.put("greenRows", ((Number) stats.getOrDefault("greenRows", 0L)).longValue() + greenInc);
+    stats.put("yellowRows", ((Number) stats.getOrDefault("yellowRows", 0L)).longValue() + yellowInc);
     job.setStats(objectMapper.writeValueAsString(stats));
 
     jobMapper.updateById(job);
@@ -283,6 +369,7 @@ public int settle(BomJobDO job, BomReviewDO review, List<BomReviewLineDO> lines)
         history.setRuleType("default");
         history.setCustMaterialNo(extractCustMaterialNo(result));
         history.setMpnNorm(extractMpnNorm(result));
+        history.setDescHash(computeDescHash(result.getDescription(), result.getWrapper()));
         history.setMaterialCode(determineFinalCode(line, result));
         history.setDecision(mapDecision(line.getDecision()));
         history.setOriginalCode(result.getMaterialCode());
@@ -339,6 +426,9 @@ ALTER TABLE bom_match_result ADD COLUMN mpn_a VARCHAR(255) DEFAULT NULL COMMENT 
 ALTER TABLE bom_match_result ADD COLUMN description VARCHAR(512) DEFAULT NULL COMMENT '描述/规格（冗余）';
 ALTER TABLE bom_match_result ADD COLUMN wrapper VARCHAR(128) DEFAULT NULL COMMENT '封装（冗余）';
 CREATE INDEX idx_result_cust_no ON bom_match_result (job_id, cust_material_no);
+
+-- bom_match_history 补充 desc_hash 条件索引（Level 0 第 3 级匹配键）
+CREATE INDEX idx_history_desc ON bom_match_history (customer_code, desc_hash);
 ```
 
 **AssemblingStepHandler 变更**：
@@ -426,13 +516,18 @@ public class HistoryInvalidator {
 - `test/.../enhance/HistoryInvalidatorTest.java`（新建）
 
 **Level0HistoryMatcherTest 用例**：
-1. `matchByCustMaterialNo` — 客户物料编码精确命中
-2. `matchByMpn` — MPN 命中（客户物料编码没有时）
-3. `custMaterialNo_takePriority_overMpn` — 两种键同时匹配时取客户物料编码
-4. `invalidHistory_notMatched` — `is_valid=false` 的不命中
-5. `multipleHistories_takeLatest` — 多条命中时取最新的 `confirmed_at`
-6. `noGrayRows_returnZero` — 无 GRAY 行快速跳过
-7. `differentCustomer_notMatched` — 不同客户的历史不串
+1. `matchByCustMaterialNo_green` — 客户物料编码精确命中 → GREEN
+2. `matchByMpn_green` — MPN 命中 → GREEN
+3. `matchByDescHash_yellow` — 描述+封装哈希命中 → **YELLOW**（需用户确认）
+4. `custMaterialNo_takePriority_overMpn` — 两种键同时匹配时取客户物料编码（GREEN）
+5. `custMaterialNo_takePriority_overDesc` — 客户物料编码优先于描述匹配
+6. `mpn_takePriority_overDesc` — MPN 优先于描述匹配
+7. `descMatch_reasonCode_R_HIST_DESC` — 描述匹配的 reasonCode 为 `R_HIST_DESC`
+8. `invalidHistory_notMatched` — `is_valid=false` 的不命中
+9. `multipleHistories_takeLatest` — 多条命中时取最新的 `confirmed_at`
+10. `noGrayRows_returnZero` — 无 GRAY 行快速跳过
+11. `differentCustomer_notMatched` — 不同客户的历史不串
+12. `summaryCountsByMatchType` — 返回统计正确区分 byCustNo/byMpn/byDesc
 
 **HistorySettlerTest 用例**：
 1. `confirmDecision_settles` — CONFIRM 写入历史
@@ -456,10 +551,12 @@ public class HistoryInvalidator {
 **测试策略**：纯 JUnit + Mockito（mock Mapper），不依赖 Spring 上下文和数据库。
 
 **端到端路径测试**：
-1. **路径 A**：有 GRAY 行 + 历史命中 → candidate 写入 + result 升级为 GREEN
-2. **路径 B**：有 GRAY 行 + 无历史 → 保持 GRAY
-3. **路径 C**：全部 GREEN → 跳过历史匹配
-4. **沉淀→复用闭环**：先 settle 写入历史，再 match 验证可命中
+1. **路径 A**：有 GRAY 行 + 客户物料编码命中 → candidate 写入 + result 升级为 **GREEN**
+2. **路径 B**：有 GRAY 行 + 描述匹配命中 → candidate 写入 + result 升级为 **YELLOW**
+3. **路径 C**：有 GRAY 行 + 无历史 → 保持 GRAY
+4. **路径 D**：全部 GREEN → 跳过历史匹配
+5. **沉淀→复用闭环**：先 settle 写入历史（含 descHash），再 match 验证可命中
+6. **混合场景**：同一批 GRAY 行，部分 GREEN（料号命中），部分 YELLOW（描述命中），部分保持 GRAY
 
 ---
 
@@ -493,11 +590,24 @@ public class HistoryInvalidator {
 
 ## 五、关键设计决策
 
-### 5.1 匹配键设计
+### 5.1 匹配键设计（三级递降）
 
-设计文档中 Level 0 的匹配键有两种：
-1. **客户物料编码**（`cust_material_no`）：同客户、同规则类型下精确匹配
-2. **MPN 归一化**（`mpn_norm`）：同客户下 MPN 匹配
+Level 0 历史匹配有三级匹配键，按精确程度递降：
+
+| 级别 | 匹配键 | 精确程度 | 命中→风险等级 | 说明 |
+|------|--------|---------|-------------|------|
+| 1 | `customer_code` + `cust_material_no` | 精确 | **GREEN** | 同客户同物料编码 → 确定性极高 |
+| 2 | `customer_code` + `mpn_norm` | 精确 | **GREEN** | 同客户同 MPN → 确定性高 |
+| 3 | `customer_code` + `desc_hash` | **模糊** | **YELLOW** ⚠️ | 同客户、描述+封装文本一致 → 有参考价值但不确定 |
+
+**第 3 级"描述匹配"设为 YELLOW 的理由**：
+- 同一描述文字（如"电容 100nF 0402"）在不同项目中可能对应**不同品牌/精度/耐压**的物料
+- 描述文本只是物料的部分特征，不是唯一标识
+- 因此命中后标记为 YELLOW，审核工作簿中该行以黄色高亮展示，用户需明确确认或改选
+
+**`desc_hash` 计算**：`SHA-1(normalize(description) + "|" + normalize(wrapper))`
+- 归一化：小写、去首尾空白、去连续空格
+- 拼接描述和封装后取 SHA-1，保证同一物料在不同格式下可匹配
 
 P3 阶段 MPN 归一化功能未实现（P5），因此 `mpn_norm` 暂时存储原始 `mpnA` 值（小写去空白），
 后续 P5 实现 MPN 归一化后替换。
@@ -542,8 +652,10 @@ MATCHING_DET → ASSEMBLING → HISTORY_DET → REVIEW_READY
 |------|------|------|
 | 历史数据初始为空，P3 首次运行无增益 | 功能正确但无效果 | 可选：从现有匹配结果导入种子历史 |
 | MPN 归一化未实现，MPN 匹配精度低 | 仅 MPN 完全一致才命中 | P5 实现后自动提升 |
+| 描述匹配可能误命中（同描述不同物料） | 推荐了错误料号 | YELLOW 风险等级 + 用户再确认机制 |
 | `bom_match_result` 冗余字段增加存储 | 每任务约 KB 级别 | 可接受 |
 | 历史失效依赖外部物料状态变更触发 | P3 只提供 API，不自动触发 | P6 对接物料变更事件 |
+| 描述归一化粒度（大小写/空白/全半角） | 细微差异导致 desc_hash 不一致而漏匹配 | 归一化规则在 `computeDescHash` 中集中管理，后续可渐进增强 |
 
 ---
 
