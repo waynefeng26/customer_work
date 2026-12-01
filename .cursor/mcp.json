@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "auto-ontology": {
+      "url": "http://10.16.8.25:3003/mcp"
+    }
+  }
+}

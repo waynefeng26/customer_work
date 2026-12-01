@@ -4,8 +4,7 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * BOM 转换 Agent 业务配置。
@@ -96,4 +95,30 @@ public class BomProperties {
      * <p>与 starter 的 attachment bucket 分开，BOM 文件单独管理。</p>
      */
     private String minioBucket = "bom-files";
+
+    /** Jev 物料分类配置。 */
+    private final JevClassification jev = new JevClassification();
+
+    @Data
+    public static class JevClassification {
+        /** 是否启用 Jev 分类（需 customer-work.typesafe.enabled=true 才生效） */
+        private boolean enabled = true;
+        /** 分类调用超时（毫秒） */
+        private long timeoutMs = 2000;
+        /** 熔断器：连续失败阈值 */
+        private int circuitBreakerFailureThreshold = 3;
+        /** 熔断器：打开后等待试探时间（毫秒） */
+        private long circuitBreakerOpenDurationMs = 30000;
+        /** 最低置信度阈值，低于此值视为分类失败 */
+        private double minConfidence = 0.5;
+        /** 单次 Jev 调用最大问题数（官方建议 ≤ 20） */
+        private int batchSize = 20;
+        /** L1 范围：默认 10~36，排除 30/34 */
+        private Set<String> l1Scope = new LinkedHashSet<>(List.of(
+                "10", "11", "12", "13", "14", "15", "16", "17", "18", "19",
+                "20", "21", "22", "23", "24", "25", "26", "27", "28", "29",
+                "31", "32", "33", "35", "36"));
+        /** L1 排除列表（优先级高于 l1Scope） */
+        private Set<String> l1Exclude = new LinkedHashSet<>(List.of("30", "34"));
+    }
 }

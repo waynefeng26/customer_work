@@ -5,6 +5,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.richard.fyoung.bom.config.BomProperties;
 import com.richard.fyoung.bom.domain.entity.*;
+import com.richard.fyoung.bom.enhance.classify.Level1Classifier;
+import com.richard.fyoung.bom.enhance.classify.Level1Result;
 import com.richard.fyoung.bom.enhance.param.*;
 import com.richard.fyoung.bom.mapper.BomL4MatchProfileMapper;
 import com.richard.fyoung.bom.mapper.BomMatchCandidateMapper;
@@ -14,7 +16,6 @@ import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -22,7 +23,7 @@ import java.util.*;
 
 /**
  * 第 4 级：参数匹配编排器。
- * <p>编排 L4 候选生成 → 分类 → 参数抽取 → 候选查询 → 评分 → 写入。</p>
+ * <p>编排 L1 分类 → L4 候选生成 → L4 分类 → 参数抽取 → 候选查询 → 评分 → 写入。</p>
  */
 @Slf4j
 @Component
@@ -34,6 +35,7 @@ public class Level4ParamMatcher {
     private final BomParamExtractionMapper extractionMapper;
     private final BomL4MatchProfileMapper profileMapper;
     private final L4CandidateResolver l4CandidateResolver;
+    private final Level1Classifier level1Classifier;
     private final MaterialClassifier materialClassifier;
     private final ParameterExtractor parameterExtractor;
     private final ParamCandidateQuery paramCandidateQuery;
@@ -56,18 +58,38 @@ public class Level4ParamMatcher {
         summary.setTotalGrayRows(grayResults.size());
         if (grayResults.isEmpty()) return summary;
 
-        // 2. 对每行生成 L4 候选 + 构建分类请求
-        List<ClassificationRequest> requests = new ArrayList<>();
+        // 2. 构建 L1 分类请求
+        List<ClassificationRequest> l1Requests = new ArrayList<>();
         Map<String, BomMatchResultDO> resultMap = new LinkedHashMap<>();
 
         for (BomMatchResultDO result : grayResults) {
-            String prefix = L4CandidateResolver.extractDesignatorPrefix(null);
-            // 从描述推断前缀（P4 阶段 tagNum 未冗余到 result 表）
-            Map<String, String> l4Candidates = l4CandidateResolver.resolve(
-                    prefix, result.getDescription(), null, result.getWrapper());
+            l1Requests.add(ClassificationRequest.builder()
+                    .extRowId(result.getExtRowId())
+                    .description(result.getDescription())
+                    .wrapper(result.getWrapper())
+                    .custMaterialName(result.getCustMaterialNo())
+                    .build());
+            resultMap.put(result.getExtRowId(), result);
+        }
 
+        // 3. L1 分类
+        List<Level1Result> l1Results = level1Classifier.classifyLevel1Batch(l1Requests);
+        Map<String, Level1Result> l1Map = new LinkedHashMap<>();
+        for (Level1Result l1r : l1Results) {
+            l1Map.put(l1r.getExtRowId(), l1r);
+        }
+
+        // 4. 过滤非元器件 + 生成 L4 候选 + 构建 L4 分类请求
+        List<ClassificationRequest> requests = new ArrayList<>();
+        for (BomMatchResultDO result : grayResults) {
+            Level1Result l1r = l1Map.get(result.getExtRowId());
+            if (l1r == null || !l1r.isInScope() || l1r.getLevel1Code() == null) {
+                summary.setNotComponentRows(summary.getNotComponentRows() + 1);
+                continue;
+            }
+
+            Map<String, String> l4Candidates = l4CandidateResolver.resolveByLevel1(l1r.getLevel1Code());
             if (l4Candidates.isEmpty()) {
-                // 无候选，跳过
                 continue;
             }
 
@@ -78,15 +100,14 @@ public class Level4ParamMatcher {
                     .custMaterialName(result.getCustMaterialNo())
                     .l4Candidates(l4Candidates)
                     .build());
-            resultMap.put(result.getExtRowId(), result);
         }
 
         if (requests.isEmpty()) return summary;
 
-        // 3. 批量分类 + LLM 参数抽取
+        // 5. 批量 L4 分类 + 参数抽取
         List<ClassificationResult> classifiedList = materialClassifier.classifyBatch(requests);
 
-        // 4. 逐行处理
+        // 6. 逐行处理
         List<String> allowedStatuses = List.of("AP", "CA");
         String deptPrefix = bomProperties.getDeptPrefixes().getOrDefault("2", "20");
 
@@ -94,7 +115,7 @@ public class Level4ParamMatcher {
             BomMatchResultDO result = resultMap.get(cr.getExtRowId());
             if (result == null) continue;
 
-            // 4a. 非元器件
+            // 6a. 非元器件（L4 分类器也可能判定为非元器件）
             if (!cr.isComponent()) {
                 summary.setNotComponentRows(summary.getNotComponentRows() + 1);
                 continue;

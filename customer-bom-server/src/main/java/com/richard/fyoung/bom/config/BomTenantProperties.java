@@ -27,7 +27,7 @@ public class BomTenantProperties {
      */
     private List<String> ignoredTables = List.of(
         "bom_l4_match_profile",
-        "bom_l4_hint",
+        "bom_material_category",
         "bom_attr_unit_pair",
         "bom_value_alias",
         "bom_mpn_suffix_rule",

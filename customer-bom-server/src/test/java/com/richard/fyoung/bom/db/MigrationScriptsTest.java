@@ -32,7 +32,8 @@ class MigrationScriptsTest {
 
     private static final List<String> SCRIPTS = List.of(
         "db/migration/V1__init_agent_core_tables.sql",
-        "db/migration/V2__l4_config_tables.sql");
+        "db/migration/V2__l4_config_tables.sql",
+        "db/migration/V6__material_category_tree.sql");
 
     @Test
     void everyTable_hasExplicitCollation_andNoSchemaPrefix() throws IOException {
@@ -51,26 +52,43 @@ class MigrationScriptsTest {
     void businessTables_haveTenantId_andIgnoredTablesDoNot() throws IOException {
         Map<String, String> v1 = tables("db/migration/V1__init_agent_core_tables.sql");
         Map<String, String> v2 = tables("db/migration/V2__l4_config_tables.sql");
+        Map<String, String> v6 = tables("db/migration/V6__material_category_tree.sql");
         List<String> ignored = new BomTenantProperties().getIgnoredTables();
+
+        // V6 DROP TABLE bom_l4_hint → 从配置表中移除
+        String v6Sql = read("db/migration/V6__material_category_tree.sql");
+        Pattern dropPattern = Pattern.compile("DROP TABLE IF EXISTS (\\w+)");
+        Matcher dropMatcher = dropPattern.matcher(v6Sql);
+        java.util.Set<String> droppedTables = new java.util.HashSet<>();
+        while (dropMatcher.find()) {
+            droppedTables.add(dropMatcher.group(1));
+        }
+
+        // 有效配置表 = V2 建的表 - V6 删的表 + V6 新建的表
+        Map<String, String> effectiveConfigTables = new LinkedHashMap<>(v2);
+        droppedTables.forEach(effectiveConfigTables::remove);
+        effectiveConfigTables.putAll(v6);
 
         v1.forEach((name, body) -> {
             assertTrue(body.contains("tenant_id"), "业务表缺少 tenant_id 列: " + name);
             assertFalse(ignored.contains(name), "业务表不应在租户忽略表里: " + name);
         });
-        v2.forEach((name, body) -> {
-            assertFalse(body.contains("tenant_id"), "L4 配置表不应带 tenant_id: " + name);
-            assertTrue(ignored.contains(name), "L4 配置表必须在租户忽略表里: " + name);
+        effectiveConfigTables.forEach((name, body) -> {
+            assertFalse(body.contains("tenant_id"), "配置表不应带 tenant_id: " + name);
+            assertTrue(ignored.contains(name), "配置表必须在租户忽略表里: " + name);
         });
-        assertEquals(v2.keySet().stream().sorted().toList(), ignored.stream().sorted().toList(),
-            "租户忽略表必须恰好等于 V2 的 L4 配置表");
+        assertEquals(effectiveConfigTables.keySet().stream().sorted().toList(), ignored.stream().sorted().toList(),
+            "租户忽略表必须恰好等于有效配置表（V2 - V6 DROP + V6 CREATE）");
     }
 
     @Test
     void tableInventory_matchesPlan() throws IOException {
         assertEquals(11, tables("db/migration/V1__init_agent_core_tables.sql").size());
         assertEquals(6, tables("db/migration/V2__l4_config_tables.sql").size());
+        assertEquals(1, tables("db/migration/V6__material_category_tree.sql").size(),
+            "V6 应新建 bom_material_category 一张表");
         assertFalse(tables("db/migration/V1__init_agent_core_tables.sql").keySet().stream()
-            .anyMatch(n -> n.startsWith("bom_material_") || n.startsWith("material_")), "不应存在物料镜像表");
+            .anyMatch(n -> n.startsWith("bom_material_") || n.startsWith("material_")), "V1 不应存在物料镜像表");
     }
 
     private static Map<String, String> tables(String script) throws IOException {

@@ -104,9 +104,18 @@ class OrchestrationMvpTest {
         stateMachine.transition(testJobId, "MATCHING_DET");
         assertEquals("MATCHING_DET", jobMapper.selectById(testJobId).getStatus());
 
-        // P1 MVP: 跳过 MATCHING_PARAM/ADJUDICATING
+        // P1 MVP: 跳过 MATCHING_PARAM/ADJUDICATING，经 P5 增强层到 REVIEW_READY
         stateMachine.transition(testJobId, "ASSEMBLING");
         assertEquals("ASSEMBLING", jobMapper.selectById(testJobId).getStatus());
+
+        stateMachine.transition(testJobId, "HISTORY_DET");
+        assertEquals("HISTORY_DET", jobMapper.selectById(testJobId).getStatus());
+
+        stateMachine.transition(testJobId, "CROSS_CHECK");
+        assertEquals("CROSS_CHECK", jobMapper.selectById(testJobId).getStatus());
+
+        stateMachine.transition(testJobId, "RISK_GRADING");
+        assertEquals("RISK_GRADING", jobMapper.selectById(testJobId).getStatus());
 
         stateMachine.transition(testJobId, "REVIEW_READY");
         assertEquals("REVIEW_READY", jobMapper.selectById(testJobId).getStatus());

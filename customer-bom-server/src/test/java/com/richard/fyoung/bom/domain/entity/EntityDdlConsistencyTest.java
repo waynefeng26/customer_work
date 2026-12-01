@@ -37,6 +37,9 @@ class EntityDdlConsistencyTest {
     @Test
     void entityFields_matchDdlColumns() throws IOException {
         Map<String, Set<String>> ddl = ddlColumns("db/migration/V1__init_agent_core_tables.sql");
+        // V3 和 V5 通过 ALTER TABLE 给 bom_match_result 加了列
+        addAlterTableColumns(ddl, "db/migration/V3__match_result_customer_fields.sql");
+        addAlterTableColumns(ddl, "db/migration/V5__enhancement_layer.sql");
         assertEquals(ddl.size(), ENTITIES.size(), "V1 每张表都应有对应 Entity");
 
         for (Class<?> entity : ENTITIES) {
@@ -55,16 +58,40 @@ class EntityDdlConsistencyTest {
         }
     }
 
+    private static final Pattern ALTER_ADD_COL =
+        Pattern.compile("ADD COLUMN\\s+(\\w+)\\s+", Pattern.CASE_INSENSITIVE);
+
+    private static void addAlterTableColumns(Map<String, Set<String>> ddl, String script) throws IOException {
+        String sql = readResource(script);
+        Pattern alterTable = Pattern.compile("ALTER TABLE\\s+(\\w+)", Pattern.CASE_INSENSITIVE);
+        for (String stmt : sql.split(";")) {
+            java.util.regex.Matcher atm = alterTable.matcher(stmt);
+            if (atm.find()) {
+                String tableName = atm.group(1);
+                Set<String> cols = ddl.get(tableName);
+                if (cols != null) {
+                    java.util.regex.Matcher colm = ALTER_ADD_COL.matcher(stmt);
+                    while (colm.find()) {
+                        cols.add(colm.group(1));
+                    }
+                }
+            }
+        }
+    }
+
     private static String toSnake(String camel) {
         return camel.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase();
     }
 
-    private static Map<String, Set<String>> ddlColumns(String path) throws IOException {
-        String sql;
+    private static String readResource(String path) throws IOException {
         try (InputStream in = EntityDdlConsistencyTest.class.getClassLoader().getResourceAsStream(path)) {
             assertNotNull(in, "找不到资源: " + path);
-            sql = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
+    }
+
+    private static Map<String, Set<String>> ddlColumns(String path) throws IOException {
+        String sql = readResource(path);
         Map<String, Set<String>> result = new LinkedHashMap<>();
         Matcher m = CREATE_TABLE.matcher(sql);
         while (m.find()) {
