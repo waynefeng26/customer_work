@@ -31,7 +31,12 @@ class Level0HistoryMatcherTest {
         historyMapper = mock(BomMatchHistoryMapper.class);
         resultMapper = mock(BomMatchResultMapper.class);
         candidateMapper = mock(BomMatchCandidateMapper.class);
-        matcher = new Level0HistoryMatcher(historyMapper, resultMapper, candidateMapper);
+        MpnNormEnhancer mpnNormEnhancer = mock(MpnNormEnhancer.class);
+        when(mpnNormEnhancer.normalizeMpn(any())).thenAnswer(inv -> {
+            String mpn = inv.getArgument(0);
+            return mpn == null ? "" : mpn.strip().toUpperCase().replaceAll("\\s+", "");
+        });
+        matcher = new Level0HistoryMatcher(historyMapper, resultMapper, candidateMapper, mpnNormEnhancer);
         when(candidateMapper.insert(any(BomMatchCandidateDO.class))).thenReturn(1);
         when(resultMapper.updateById(any(BomMatchResultDO.class))).thenReturn(1);
     }

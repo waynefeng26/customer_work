@@ -39,25 +39,30 @@ public class BomJobStateMachine {
         Map.entry("MATCHING_PARAM",    Set.of("ADJUDICATING", "ASSEMBLING", "FAILED")),
         Map.entry("ADJUDICATING",      Set.of("ASSEMBLING", "FAILED")),
         Map.entry("ASSEMBLING",        Set.of("HISTORY_DET", "FAILED")),
-        Map.entry("HISTORY_DET",       Set.of("REVIEW_READY", "FAILED")),
+        Map.entry("HISTORY_DET",       Set.of("CROSS_CHECK", "FAILED")),
+        Map.entry("CROSS_CHECK",       Set.of("RISK_GRADING", "FAILED")),
+        Map.entry("RISK_GRADING",      Set.of("REVIEW_READY", "FAILED")),
         Map.entry("REVIEW_READY",      Set.of("REVIEW_PROCESSING", "CANCELLED")),
         Map.entry("REVIEW_PROCESSING", Set.of("COMPLETED", "FAILED")),
         Map.entry("COMPLETED",         Set.of("REVIEW_PROCESSING")),
         Map.entry("FAILED",            Set.of("PARSING", "MAPPING", "MATCHING_DET",
                                                "MATCHING_PARAM", "ADJUDICATING",
-                                               "ASSEMBLING", "REVIEW_PROCESSING"))
+                                               "ASSEMBLING", "CROSS_CHECK",
+                                               "RISK_GRADING", "REVIEW_PROCESSING"))
     );
 
     /**
      * Worker 自动推进的步骤 → 对应的 StepHandler Bean 名称。
      */
-    private static final Map<String, String> WORKER_STEP_HANDLERS = Map.of(
-        "PARSING",           "parsingStepHandler",
-        "MAPPING",           "mappingStepHandler",
-        "MATCHING_DET",      "matchingDetStepHandler",
-        "MATCHING_PARAM",    "matchingParamStepHandler",
-        "ASSEMBLING",        "assemblingStepHandler",
-        "HISTORY_DET",       "historyDetStepHandler"
+    private static final Map<String, String> WORKER_STEP_HANDLERS = Map.ofEntries(
+        Map.entry("PARSING",           "parsingStepHandler"),
+        Map.entry("MAPPING",           "mappingStepHandler"),
+        Map.entry("MATCHING_DET",      "matchingDetStepHandler"),
+        Map.entry("MATCHING_PARAM",    "matchingParamStepHandler"),
+        Map.entry("ASSEMBLING",        "assemblingStepHandler"),
+        Map.entry("HISTORY_DET",       "historyDetStepHandler"),
+        Map.entry("CROSS_CHECK",       "crossCheckStepHandler"),
+        Map.entry("RISK_GRADING",      "riskGradingStepHandler")
     );
 
     /**

@@ -27,8 +27,12 @@ class BomJobStateMachineTest {
         "MATCHING_DET, FAILED, true",
         "ASSEMBLING, HISTORY_DET, true",
         "ASSEMBLING, FAILED, true",
-        "HISTORY_DET, REVIEW_READY, true",
+        "HISTORY_DET, CROSS_CHECK, true",
         "HISTORY_DET, FAILED, true",
+        "CROSS_CHECK, RISK_GRADING, true",
+        "CROSS_CHECK, FAILED, true",
+        "RISK_GRADING, REVIEW_READY, true",
+        "RISK_GRADING, FAILED, true",
         "REVIEW_READY, REVIEW_PROCESSING, true",
         "REVIEW_READY, CANCELLED, true",
         "REVIEW_READY, COMPLETED, false",
@@ -47,7 +51,8 @@ class BomJobStateMachineTest {
     @Test
     void p1_mvp_happy_path_all_transitions_legal() {
         String[] path = {"CREATED", "PARSING", "MAPPING", "MAPPING_PENDING",
-                         "MATCHING_DET", "ASSEMBLING", "HISTORY_DET", "REVIEW_READY"};
+                         "MATCHING_DET", "ASSEMBLING", "HISTORY_DET",
+                         "CROSS_CHECK", "RISK_GRADING", "REVIEW_READY"};
         for (int i = 0; i < path.length - 1; i++) {
             assertTrue(sm.canTransition(path[i], path[i + 1]),
                 String.format("P1 MVP path: %s → %s should be legal", path[i], path[i + 1]));
@@ -58,7 +63,8 @@ class BomJobStateMachineTest {
     void full_path_with_param_matching_legal() {
         String[] path = {"CREATED", "PARSING", "MAPPING", "MAPPING_PENDING",
                          "MATCHING_DET", "MATCHING_PARAM", "ADJUDICATING",
-                         "ASSEMBLING", "HISTORY_DET", "REVIEW_READY",
+                         "ASSEMBLING", "HISTORY_DET", "CROSS_CHECK",
+                         "RISK_GRADING", "REVIEW_READY",
                          "REVIEW_PROCESSING", "COMPLETED"};
         for (int i = 0; i < path.length - 1; i++) {
             assertTrue(sm.canTransition(path[i], path[i + 1]),
@@ -87,6 +93,8 @@ class BomJobStateMachineTest {
         assertTrue(sm.isWorkerStep("MATCHING_PARAM"));
         assertTrue(sm.isWorkerStep("ASSEMBLING"));
         assertTrue(sm.isWorkerStep("HISTORY_DET"));
+        assertTrue(sm.isWorkerStep("CROSS_CHECK"));
+        assertTrue(sm.isWorkerStep("RISK_GRADING"));
         assertFalse(sm.isWorkerStep("MAPPING_PENDING"));
         assertFalse(sm.isWorkerStep("REVIEW_READY"));
         assertFalse(sm.isWorkerStep("CREATED"));

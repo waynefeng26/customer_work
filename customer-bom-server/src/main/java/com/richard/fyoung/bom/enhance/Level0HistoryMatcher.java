@@ -33,6 +33,7 @@ public class Level0HistoryMatcher {
     private final BomMatchHistoryMapper historyMapper;
     private final BomMatchResultMapper resultMapper;
     private final BomMatchCandidateMapper candidateMapper;
+    private final MpnNormEnhancer mpnNormEnhancer;
 
     /**
      * 对任务中所有 GRAY（未匹配）行执行 Level 0 历史匹配。
@@ -173,9 +174,9 @@ public class Level0HistoryMatcher {
         return sha1(norm);
     }
 
-    /** MPN 归一化（P3 阶段简单处理：小写去空白，P5 MPN 归一化后替换） */
-    static String normalizeMpn(String mpn) {
-        return mpn == null ? "" : mpn.strip().toLowerCase().replaceAll("\\s+", "");
+    /** MPN 归一化，委托 MpnNormEnhancer 执行后缀清理 + 别名归一。 */
+    String normalizeMpn(String mpn) {
+        return mpnNormEnhancer.normalizeMpn(mpn);
     }
 
     static String normalize(String s) {

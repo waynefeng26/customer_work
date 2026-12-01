@@ -45,4 +45,12 @@ public class BomMatchResultDO {
     private String mpnA;
     private String description;
     private String wrapper;
+
+    // P5 增强层字段
+    /** MPN 归一化结果 */
+    private String mpnNorm;
+    /** 交叉校验状态：PASS / WARN / FAIL / SKIPPED */
+    private String crossCheckStatus;
+    /** JSON: 交叉校验详情 */
+    private String crossCheckDetail;
 }

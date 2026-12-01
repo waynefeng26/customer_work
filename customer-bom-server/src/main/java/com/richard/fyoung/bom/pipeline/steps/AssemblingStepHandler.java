@@ -8,6 +8,7 @@ import com.richard.fyoung.bom.client.dto.EarlyBomPageResponse;
 import com.richard.fyoung.bom.client.dto.EarlyBomQuery;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.domain.entity.BomMatchResultDO;
+import com.richard.fyoung.bom.enhance.MpnNormEnhancer;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.bom.mapper.BomMatchResultMapper;
 import com.richard.fyoung.bom.pipeline.StepHandler;
@@ -41,6 +42,7 @@ public class AssemblingStepHandler implements StepHandler {
     private final BomServiceClient bomServiceClient;
     private final BomJobMapper jobMapper;
     private final BomMatchResultMapper resultMapper;
+    private final MpnNormEnhancer mpnNormEnhancer;
     private final ObjectMapper objectMapper;
 
     private static final int PAGE_SIZE = 500;
@@ -146,6 +148,9 @@ public class AssemblingStepHandler implements StepHandler {
         r.setMpnA(row.getMpnA());
         r.setDescription(row.getDescription());
         r.setWrapper(row.getWrapper());
+
+        // P5 MPN 归一化
+        r.setMpnNorm(mpnNormEnhancer.normalizeMpn(row.getMpnA()));
 
         return r;
     }

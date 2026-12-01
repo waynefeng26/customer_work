@@ -155,7 +155,7 @@ public class ParamScorer {
         return customerMfr.equalsIgnoreCase(matMfr) ? MFR_BONUS : BigDecimal.ZERO;
     }
 
-    boolean attrMatches(NormAttr customer, MaterialParamNormDO material) {
+    public boolean attrMatches(NormAttr customer, MaterialParamNormDO material) {
         if (customer.isNumeric() && material.getNormNumber() != null) {
             BigDecimal diff = customer.getNormNumber().subtract(material.getNormNumber()).abs();
             BigDecimal threshold = customer.getNormNumber().abs()

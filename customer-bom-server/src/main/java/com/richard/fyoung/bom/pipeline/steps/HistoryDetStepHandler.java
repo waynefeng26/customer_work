@@ -70,7 +70,7 @@ public class HistoryDetStepHandler implements StepHandler {
                 job.getJobUuid(), summary.getMatchedByHistory(), summary.getTotalGrayRows(),
                 greenInc, yellowInc);
 
-            return StepResult.success("REVIEW_READY");
+            return StepResult.success("CROSS_CHECK");
 
         } catch (Exception e) {
             log.error("HISTORY_DET step failed for job {}", job.getJobUuid(), e);

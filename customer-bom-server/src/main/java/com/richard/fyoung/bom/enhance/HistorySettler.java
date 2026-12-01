@@ -28,6 +28,7 @@ public class HistorySettler {
 
     private final BomMatchHistoryMapper historyMapper;
     private final BomMatchResultMapper resultMapper;
+    private final MpnNormEnhancer mpnNormEnhancer;
 
     private static final Set<String> SETTLEABLE_DECISIONS =
         Set.of("CONFIRM", "PICK_2", "PICK_3", "SPECIFY");
@@ -106,6 +107,6 @@ public class HistorySettler {
     }
 
     private String normalizeMpn(String mpn) {
-        return Level0HistoryMatcher.normalizeMpn(mpn);
+        return mpnNormEnhancer.normalizeMpn(mpn);
     }
 }

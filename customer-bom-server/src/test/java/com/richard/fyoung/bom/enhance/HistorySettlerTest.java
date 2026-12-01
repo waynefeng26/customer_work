@@ -24,7 +24,12 @@ class HistorySettlerTest {
     void setUp() {
         historyMapper = mock(BomMatchHistoryMapper.class);
         resultMapper = mock(BomMatchResultMapper.class);
-        settler = new HistorySettler(historyMapper, resultMapper);
+        MpnNormEnhancer mpnNormEnhancer = mock(MpnNormEnhancer.class);
+        when(mpnNormEnhancer.normalizeMpn(any())).thenAnswer(inv -> {
+            String mpn = inv.getArgument(0);
+            return mpn == null ? "" : mpn.strip().toUpperCase().replaceAll("\\s+", "");
+        });
+        settler = new HistorySettler(historyMapper, resultMapper, mpnNormEnhancer);
         when(historyMapper.delete(any(LambdaQueryWrapper.class))).thenReturn(0);
         when(historyMapper.insert(any(BomMatchHistoryDO.class))).thenReturn(1);
     }

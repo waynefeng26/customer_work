@@ -23,9 +23,9 @@ class Level0HistoryIntegrationTest {
     }
 
     @Test
-    void stateMachine_historyDetToReviewReady() {
-        assertTrue(BomJobStateMachine.TRANSITIONS.get("HISTORY_DET").contains("REVIEW_READY"),
-            "HISTORY_DET → REVIEW_READY 应合法");
+    void stateMachine_historyDetToCrossCheck() {
+        assertTrue(BomJobStateMachine.TRANSITIONS.get("HISTORY_DET").contains("CROSS_CHECK"),
+            "HISTORY_DET → CROSS_CHECK 应合法（P5 路由变更）");
     }
 
     @Test
@@ -91,18 +91,34 @@ class Level0HistoryIntegrationTest {
     // ==================== MPN 归一化验证 ====================
 
     @Test
-    void mpnNorm_stripAndLowercase() {
-        assertEquals("rc0402fr", Level0HistoryMatcher.normalizeMpn(" RC0402FR "));
+    void mpnNorm_stripAndUppercase() {
+        // P5：MPN 归一化升级为 MpnNormEnhancer，大写化+去空白
+        MpnNormEnhancer enhancer = createMinimalEnhancer();
+        assertEquals("RC0402FR", enhancer.normalizeMpn(" RC0402FR "));
     }
 
     @Test
     void mpnNorm_removeInternalSpaces() {
-        assertEquals("rc0402fr-0710kl", Level0HistoryMatcher.normalizeMpn("RC0402FR -0710KL"));
+        MpnNormEnhancer enhancer = createMinimalEnhancer();
+        assertEquals("RC0402FR-0710KL", enhancer.normalizeMpn("RC0402FR -0710KL"));
     }
 
     @Test
     void mpnNorm_null() {
-        assertEquals("", Level0HistoryMatcher.normalizeMpn(null));
+        MpnNormEnhancer enhancer = createMinimalEnhancer();
+        assertEquals("", enhancer.normalizeMpn(null));
+    }
+
+    private MpnNormEnhancer createMinimalEnhancer() {
+        com.richard.fyoung.bom.mapper.BomMpnSuffixRuleMapper suffixMapper =
+                org.mockito.Mockito.mock(com.richard.fyoung.bom.mapper.BomMpnSuffixRuleMapper.class);
+        com.richard.fyoung.bom.mapper.BomMfrAliasMapper aliasMapper =
+                org.mockito.Mockito.mock(com.richard.fyoung.bom.mapper.BomMfrAliasMapper.class);
+        org.mockito.Mockito.when(suffixMapper.selectList(null)).thenReturn(java.util.List.of());
+        org.mockito.Mockito.when(aliasMapper.selectList(null)).thenReturn(java.util.List.of());
+        MpnNormEnhancer e = new MpnNormEnhancer(suffixMapper, aliasMapper);
+        e.init();
+        return e;
     }
 
     // ==================== 辅助 ====================
