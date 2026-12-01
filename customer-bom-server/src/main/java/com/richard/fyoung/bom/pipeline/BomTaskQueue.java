@@ -5,6 +5,7 @@ import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.domain.entity.BomTaskDO;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.bom.mapper.BomTaskMapper;
+import com.richard.fyoung.customerwork.safety.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -42,7 +43,8 @@ public class BomTaskQueue {
         task.setLockedBy(workerId);
         task.setLockedAt(LocalDateTime.now());
         task.setAttempts(task.getAttempts() + 1);
-        taskMapper.updateById(task);
+        // 领取之后的写入回到任务所属租户的上下文里，保持行级过滤生效
+        TenantContext.runWith(task.getTenantId(), () -> taskMapper.updateById(task));
 
         log.debug("polled task: id={}, type={}, step={}, jobId={}",
             task.getId(), task.getTaskType(), task.getStep(), task.getJobId());

@@ -3,6 +3,7 @@ package com.richard.fyoung.bom.pipeline;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.domain.entity.BomTaskDO;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
+import com.richard.fyoung.customerwork.safety.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -29,12 +30,16 @@ public class BomWorkerScheduler {
         BomTaskDO task = taskQueue.poll();
         if (task == null) return;
 
-        try {
-            executeTask(task);
-        } catch (Exception e) {
-            log.error("task execution error: taskId={}, step={}", task.getId(), task.getStep(), e);
-            taskQueue.fail(task.getId(), e.getMessage());
-        }
+        // Worker 线程没有请求上下文：任务后续所有读写（job、步骤处理器、完成/失败/续投）
+        // 都在任务所属租户下执行，行级过滤才不会 fail-closed 也不会串租户。
+        TenantContext.runWith(task.getTenantId(), () -> {
+            try {
+                executeTask(task);
+            } catch (Exception e) {
+                log.error("task execution error: taskId={}, step={}", task.getId(), task.getStep(), e);
+                taskQueue.fail(task.getId(), e.getMessage());
+            }
+        });
     }
 
     /**
