@@ -72,7 +72,8 @@ bom:
   step-timeout-minutes: 10
   llm-batch-timeout-minutes: 3
   # MinIO 文件对外 URL 前缀（匹配服务通过此 URL 下载 Agent 转换后的标准 Excel）
-  minio-public-url: ${BOM_MINIO_PUBLIC_URL:http://127.0.0.1:9001/bom-files}
+  # 注意：这里必须是 MinIO 的 S3 API 端口（共享 minio-server 为 9000），9001 是 Web 控制台，不能用于对象读写
+  minio-public-url: ${BOM_MINIO_PUBLIC_URL:http://127.0.0.1:9000/bom-files}
   minio-bucket: ${BOM_MINIO_BUCKET:bom-files}
   # LLM 模型配置
   llm:
@@ -89,7 +90,10 @@ customer-work:
   attachment:
     storage:
       minio:
-        endpoint: ${MINIO_ENDPOINT:http://localhost:9001}
+        # S3 API 端口：共享 minio-server 为 9000（9001 是控制台，配成 9001 会因拿到 HTML 导致上传 50001）。
+        # 若改用 customer-bom-server/docker/docker-compose.dev.yml 自带的 MinIO（API 映射到宿主 9001），
+        # 通过环境变量 MINIO_ENDPOINT=http://localhost:9001 覆盖。
+        endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
         access-key: ${MINIO_ACCESS_KEY:minioadmin}
         secret-key: ${MINIO_SECRET_KEY:minioadmin}
         bucket: ${BOM_MINIO_BUCKET:bom-files}

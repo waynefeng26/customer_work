@@ -89,9 +89,10 @@ public class BomProperties {
      * MinIO 文件对外可访问的 URL 前缀。
      * <p>匹配服务通过此 URL 前缀 + objectKey 下载 Agent 转换好的标准 Excel。
      * 格式：{@code http://{host}:{port}/{bucket}}，不带尾部斜杠。</p>
-     * <p>默认值对齐 BOM docker-compose（MinIO 在 9001 端口，bucket 为 bom-files）。</p>
+     * <p>默认值对齐共享 minio-server 的 S3 API 端口 9000（9001 是 Web 控制台，不能用于对象读写），
+     * bucket 为 bom-files。</p>
      */
-    private String minioPublicUrl = "http://127.0.0.1:9001/bom-files";
+    private String minioPublicUrl = "http://127.0.0.1:9000/bom-files";
 
     /**
      * BOM 文件专用 MinIO bucket。
