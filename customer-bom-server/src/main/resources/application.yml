@@ -46,6 +46,11 @@ mybatis-plus:
 
 # BOM Agent 自定义配置
 bom:
+  # 权限数据源：BOM 的 @SaCheckPermission 通过 admin 的 /api/auth/permissions 取当前用户权限码
+  auth:
+    admin-url: ${BOM_AUTH_ADMIN_URL:http://127.0.0.1:8082}
+    timeout-ms: 3000
+    permission-cache-ttl-seconds: 60
   # 现有 SpringBoot BOM 匹配服务地址
   service-url: ${BOM_SERVICE_URL:http://127.0.0.1:8080/jeecg-boot}
   service-timeout-seconds: 60

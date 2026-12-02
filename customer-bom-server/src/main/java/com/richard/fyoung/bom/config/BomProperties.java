@@ -99,6 +99,19 @@ public class BomProperties {
      */
     private String minioBucket = "bom-files";
 
+    /** 权限数据源（admin-server）配置。 */
+    private final Auth auth = new Auth();
+
+    @Data
+    public static class Auth {
+        /** admin-server 地址，用于按当前登录 token 拉取权限码（GET /api/auth/permissions） */
+        private String adminUrl = "http://127.0.0.1:8082";
+        /** 调用 admin 的连接/读取超时（毫秒） */
+        private int timeoutMs = 3000;
+        /** 权限码本地缓存 TTL（秒）；admin 调整角色权限后最迟这么久在 BOM 生效 */
+        private int permissionCacheTtlSeconds = 60;
+    }
+
     /** Jev 物料分类配置。 */
     private final JevClassification jev = new JevClassification();
 
