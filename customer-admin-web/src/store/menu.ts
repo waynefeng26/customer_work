@@ -5,7 +5,7 @@ import { staticRouteComponents } from '@/router/component-map'
 import { useAuthStore } from '@/store/auth'
 import type { MenuNode } from '@/types/api'
 
-const POLL_INTERVAL_MS = 2000
+const POLL_INTERVAL_MS = 300_000
 
 interface MenuState {
   tree: MenuNode[]

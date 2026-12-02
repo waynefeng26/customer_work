@@ -12,14 +12,25 @@ import java.time.LocalDateTime;
 @TableName("material_master_mirror")
 public class MaterialMasterMirrorDO {
 
+    /** 物料编码（主键） */
     @TableId(type = IdType.INPUT)
     private String materialCode;
 
+    /** 物料名称 */
     private String materialName;
-    /** AP / CA / NA / YF / ... */
+
+    /** 物料状态：AP / CA / NA / YF / ... */
     private String status;
+
+    /** L4 分类编码 */
     private String level4Code;
+
+    /** 制造商代码 */
     private String manufacturerCode;
+
+    /** 制造商名称 */
     private String manufacturerName;
+
+    /** 镜像刷新时间 */
     private LocalDateTime refreshedAt;
 }

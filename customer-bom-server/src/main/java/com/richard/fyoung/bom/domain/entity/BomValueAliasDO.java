@@ -10,6 +10,7 @@ import lombok.Data;
 @TableName("bom_value_alias")
 public class BomValueAliasDO {
 
+    /** 主键 ID（自增） */
     @TableId(type = IdType.AUTO)
     private Long id;
 

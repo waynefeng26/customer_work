@@ -41,8 +41,9 @@ public class ColumnMappingResult {
     /** 列头签名（SHA-1，用于 bom_column_profile 去重） */
     private String headerSignature;
 
+    /** 列映射来源 */
     public enum MappingSource {
-        /** 命中历史 bom_column_profile */
+        /** 命中历史 bom_column_profile 列映射模板 */
         PROFILE,
         /** AI（LLM）推断 */
         AI,

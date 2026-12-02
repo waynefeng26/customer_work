@@ -10,11 +10,16 @@ import lombok.Data;
 @TableName("bom_mpn_suffix_rule")
 public class BomMpnSuffixRuleDO {
 
+    /** 主键 ID（自增） */
     @TableId(type = IdType.AUTO)
     private Long id;
+
     /** 制造商代码，null 表示通用规则 */
     private String manufacturerCode;
+
     /** 匹配后缀的正则 */
     private String suffixRegex;
+
+    /** 备注 */
     private String note;
 }
