@@ -9,13 +9,13 @@ import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.domain.entity.BomMatchResultDO;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.bom.mapper.BomMatchResultMapper;
-import com.richard.fyoung.bom.pipeline.BomJobStateMachine;
-import com.richard.fyoung.bom.pipeline.BomTaskQueue;
+import com.richard.fyoung.bom.agent.BomAgentJobExecutor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.Map;
 
 @Slf4j
@@ -25,8 +25,7 @@ public class JobQueryService {
 
     private final BomJobMapper jobMapper;
     private final BomMatchResultMapper resultMapper;
-    private final BomJobStateMachine stateMachine;
-    private final BomTaskQueue taskQueue;
+    private final BomAgentJobExecutor agentJobExecutor;
     private final ObjectMapper objectMapper;
 
     public Page<JobDetailResponse> listJobs(int page, int pageSize) {
@@ -64,19 +63,31 @@ public class JobQueryService {
     @Transactional
     public void cancelJob(String jobUuid) {
         BomJobDO job = findJob(jobUuid);
-        stateMachine.transition(job.getId(), "CANCELLED");
+        if ("COMPLETED".equals(job.getStatus()) || "CANCELLED".equals(job.getStatus())) {
+            throw new IllegalStateException("任务已终态，不可取消: " + job.getStatus());
+        }
+        job.setStatus("CANCELLED");
+        job.setUpdatedAt(LocalDateTime.now());
+        jobMapper.updateById(job);
+        log.info("job {} cancelled", jobUuid);
     }
 
+    /**
+     * 重试失败任务：Agent 模式下直接重新启动 Agent 执行。
+     */
     @Transactional
     public void retryJob(String jobUuid) {
         BomJobDO job = findJob(jobUuid);
         if (!"FAILED".equals(job.getStatus())) {
             throw new IllegalStateException("只有 FAILED 状态的任务可以重试");
         }
-        String failedStep = guessFailedStep(job);
-        stateMachine.transition(job.getId(), failedStep);
-        taskQueue.enqueue(job.getId(), "STEP", failedStep, "{}");
-        log.info("job {} retry: re-entering {}", jobUuid, failedStep);
+        // 重置状态，Agent 根据当前状态自行判断从哪步开始
+        job.setStatus("CREATED");
+        job.setErrorMessage(null);
+        job.setUpdatedAt(LocalDateTime.now());
+        jobMapper.updateById(job);
+        agentJobExecutor.executeAsync(job.getId(), job.getTenantId());
+        log.info("job {} retry: agent re-started", jobUuid);
     }
 
     private JobDetailResponse toResponse(BomJobDO job) {
@@ -107,14 +118,4 @@ public class JobQueryService {
         return job;
     }
 
-    private String guessFailedStep(BomJobDO job) {
-        try {
-            if (job.getProgress() != null) {
-                Map<String, Object> progress = objectMapper.readValue(job.getProgress(), new TypeReference<>() {});
-                String step = (String) progress.get("step");
-                if (step != null && stateMachine.isWorkerStep(step)) return step;
-            }
-        } catch (Exception ignored) {}
-        return "PARSING";
-    }
 }

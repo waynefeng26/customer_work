@@ -6,16 +6,22 @@ import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.customerwork.safety.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
  * Worker 调度器（对应设计文档 §4.2、§4.3）。
  * <p>以固定间隔轮询任务队列，领取 → 执行 → 完成/失败。</p>
+ *
+ * @deprecated Agent 编排模式（{@code bom.agent-enabled=true}，默认开启）下不再使用。
+ *     被 {@code com.richard.fyoung.bom.agent.BomAgentJobExecutor} 替代。
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
+@ConditionalOnProperty(name = "bom.agent-enabled", havingValue = "false")
+@Deprecated
 public class BomWorkerScheduler {
 
     private final BomTaskQueue taskQueue;

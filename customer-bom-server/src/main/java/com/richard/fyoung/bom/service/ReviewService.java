@@ -11,8 +11,6 @@ import com.richard.fyoung.bom.mapper.BomFileMapper;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.bom.mapper.BomReviewLineMapper;
 import com.richard.fyoung.bom.mapper.BomReviewMapper;
-import com.richard.fyoung.bom.pipeline.BomJobStateMachine;
-import com.richard.fyoung.bom.pipeline.BomTaskQueue;
 import com.richard.fyoung.bom.review.ImportResult;
 import com.richard.fyoung.bom.review.ReviewWorkbookExporter;
 import com.richard.fyoung.bom.review.ReviewWorkbookImporter;
@@ -42,8 +40,6 @@ public class ReviewService {
     private final BomFileMapper fileMapper;
     private final BomReviewMapper reviewMapper;
     private final BomReviewLineMapper reviewLineMapper;
-    private final BomJobStateMachine stateMachine;
-    private final BomTaskQueue taskQueue;
     private final ObjectMapper objectMapper;
 
     private static final Set<String> EXPORT_ALLOWED = Set.of("REVIEW_READY", "REVIEW_PROCESSING", "COMPLETED");
@@ -121,9 +117,10 @@ public class ReviewService {
             reviewLineMapper.insert(line);
         }
 
-        // 推进状态机
-        stateMachine.transition(job.getId(), "REVIEW_PROCESSING");
-        taskQueue.enqueue(job.getId(), "STEP", "REVIEW_PROCESSING", "{}");
+        // 推进状态：REVIEW_READY → REVIEW_PROCESSING
+        job.setStatus("REVIEW_PROCESSING");
+        job.setUpdatedAt(LocalDateTime.now());
+        jobMapper.updateById(job);
 
         log.info("Review uploaded for job {}: {} valid, {} invalid, {} skipped",
                 jobUuid, result.getValidRows(), result.getInvalidRows(), result.getSkippedRows());

@@ -68,9 +68,19 @@ bom:
     - "B"
     - "CCRTL"
   per-job-llm-limit: 3
-  worker-poll-interval-ms: 5000
   step-timeout-minutes: 10
   llm-batch-timeout-minutes: 3
+  # ===== Agent 编排配置（Harness 重构新增） =====
+  # 是否启用 Agent 驱动编排（false 时回退到原 pipeline 编排，BomWorkerScheduler 恢复轮询）
+  agent-enabled: ${BOM_AGENT_ENABLED:true}
+  # Agent 最大推理迭代轮次
+  agent-max-iterations: ${BOM_AGENT_MAX_ITERATIONS:20}
+  # FlowGuard 中间件推理步数预算上限（超限熔断）
+  agent-max-steps: ${BOM_AGENT_MAX_STEPS:15}
+  # Agent 异步线程池
+  agent-pool-core-size: ${BOM_AGENT_POOL_CORE:3}
+  agent-pool-max-size: ${BOM_AGENT_POOL_MAX:10}
+  agent-pool-queue-capacity: ${BOM_AGENT_POOL_QUEUE:50}
   # MinIO 文件对外 URL 前缀（匹配服务通过此 URL 下载 Agent 转换后的标准 Excel）
   # 注意：这里必须是 MinIO 的 S3 API 端口（共享 minio-server 为 9000），9001 是 Web 控制台，不能用于对象读写
   minio-public-url: ${BOM_MINIO_PUBLIC_URL:http://127.0.0.1:9000/bom-files}
