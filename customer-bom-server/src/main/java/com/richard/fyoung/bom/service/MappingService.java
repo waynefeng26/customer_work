@@ -4,29 +4,18 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.richard.fyoung.bom.client.BomServiceClient;
-import com.richard.fyoung.bom.client.dto.CreateBomRequest;
-import com.richard.fyoung.bom.config.BomProperties;
-import com.richard.fyoung.bom.convert.ColumnMappingResult;
-import com.richard.fyoung.bom.convert.ExcelConvertService;
+import com.richard.fyoung.bom.agent.BomAgentJobExecutor;
 import com.richard.fyoung.bom.domain.dto.ConfirmMappingRequest;
 import com.richard.fyoung.bom.domain.entity.BomColumnProfileDO;
-import com.richard.fyoung.bom.domain.entity.BomFileDO;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.mapper.BomColumnProfileMapper;
-import com.richard.fyoung.bom.mapper.BomFileMapper;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
-import com.richard.fyoung.bom.pipeline.BomJobStateMachine;
-import com.richard.fyoung.bom.pipeline.BomTaskQueue;
-import com.richard.fyoung.customerwork.data.attachment.AttachmentFileStorage;
 import cn.dev33.satoken.stp.StpUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.ByteArrayInputStream;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
@@ -40,15 +29,9 @@ import java.util.Map;
 public class MappingService {
 
     private final BomJobMapper jobMapper;
-    private final BomFileMapper fileMapper;
     private final BomColumnProfileMapper profileMapper;
-    private final BomJobStateMachine stateMachine;
-    private final BomTaskQueue taskQueue;
-    private final ExcelConvertService excelConvertService;
-    private final BomServiceClient bomServiceClient;
-    private final BomProperties bomProperties;
-    private final ObjectMapper objectMapper;
-    private final AttachmentFileStorage fileStorage;
+    private final BomAgentJobExecutor agentJobExecutor;
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
     /**
      * 获取任务的列映射信息（供页面展示）。
@@ -70,15 +53,18 @@ public class MappingService {
     }
 
     /**
-     * 确认列映射，触发格式转换和匹配服务调用，投递 MATCHING_DET 步骤。
+     * 确认列映射，恢复 Agent 继续执行。
      *
-     * <p>V3 编排流程：
-     * 1. 更新 job 的列映射
-     * 2. ExcelConvertService.convert() 生成标准 Excel
-     * 3. 上传标准 Excel 到 MinIO → 获取 fileUrl
-     * 4. BomServiceClient.createCustomerBom({ importFilePath: fileUrl }) 触发匹配
-     * 5. 存储 bomId 到 job.extJobId
-     * 6. 状态转换 → MATCHING_DET 并投递任务</p>
+     * <p>重构后流程（Agent 驱动）：</p>
+     * <ol>
+     *   <li>更新 job 的列映射到数据库</li>
+     *   <li>可选保存为客户模板</li>
+     *   <li>恢复 Agent 执行 — Agent 按 SOP 从步骤 2（确定性匹配）开始，
+     *       内部由 {@code BomMatchPipelineTool} 完成格式转换 + 匹配服务调用 + 结果拉取</li>
+     * </ol>
+     *
+     * <p>重构前的格式转换 / MinIO 上传 / 匹配服务调用 / extJobId 写入 / 状态机推进 / 任务入队
+     * 全部下沉到 {@code BomMatchPipelineTool} 内，本方法只做数据持久化和 Agent 恢复。</p>
      */
     @Transactional
     public void confirmMapping(String jobUuid, ConfirmMappingRequest request) throws Exception {
@@ -87,60 +73,23 @@ public class MappingService {
             throw new IllegalStateException("任务状态不允许确认映射: " + job.getStatus());
         }
 
-        // 1. 更新 job
+        // 1. 更新 job 的列映射
         job.setHeaderRow(request.getHeaderRow());
         job.setDataStartRow(request.getDataStartRow());
         job.setColumnMapping(objectMapper.writeValueAsString(request.getMappings()));
         job.setUpdatedAt(LocalDateTime.now());
         jobMapper.updateById(job);
 
-        // 2. 格式转换：生成标准模板 Excel
-        BomFileDO sourceFile = fileMapper.selectById(job.getSourceFileId());
-        byte[] sourceBytes = fileStorage.read(sourceFile.getStoragePath());
-        InputStream sourceStream = new ByteArrayInputStream(sourceBytes);
-
-        ColumnMappingResult colMapping = new ColumnMappingResult();
-        colMapping.setMapping(request.getMappings());
-        colMapping.setHeaderRow(request.getHeaderRow());
-        colMapping.setSource(ColumnMappingResult.MappingSource.MANUAL);
-
-        byte[] standardExcel = excelConvertService.convert(
-            sourceStream, sourceFile.getOriginalName(), colMapping);
-
-        // 3. 上传标准 Excel 到 MinIO
-        String standardObjectKey = "bom/standard/" + job.getJobUuid() + "/standard.xlsx";
-        fileStorage.storeAt(standardObjectKey, standardExcel);
-
-        // 构造匹配服务可下载的 URL
-        String fileUrl = bomProperties.getMinioPublicUrl() + "/" + standardObjectKey;
-
-        // 4. 调用匹配服务
-        CreateBomRequest bomRequest = CreateBomRequest.builder()
-            .custId(job.getCustomerCode())
-            .projectNo(job.getProjectNo())
-            .importFilePath(fileUrl)
-            .transformTemplateId(bomProperties.getTransformTemplateId())
-            .dept(job.getOwnerDept())
-            .build();
-        String bomId = bomServiceClient.createCustomerBom(bomRequest);
-
-        // 5. 存储 bomId
-        job.setExtJobId(bomId);
-        job.setExtStatus("RUNNING");
-        job.setExtResultSynced(false);
-        job.setUpdatedAt(LocalDateTime.now());
-        jobMapper.updateById(job);
-
-        // 6. 保存为客户模板
+        // 2. 保存为客户模板
         if (request.isSaveProfile()) {
             saveProfile(job, request);
         }
 
-        // 7. 状态转换: MAPPING_PENDING → MATCHING_DET
-        stateMachine.transition(job.getId(), "MATCHING_DET");
-        taskQueue.enqueue(job.getId(), "STEP", "MATCHING_DET", "{}");
+        // 3. 恢复 Agent 执行（异步，不阻塞 API 请求）
+        String tenantId = resolveTenantId();
+        agentJobExecutor.resumeAfterMappingConfirm(job.getId(), tenantId);
 
-        log.info("job {} mapping confirmed, bomId={}, proceeding to MATCHING_DET", jobUuid, bomId);
+        log.info("job {} mapping confirmed, agent resumed from MAPPING_PENDING", jobUuid);
     }
 
     private void saveProfile(BomJobDO job, ConfirmMappingRequest request) throws JsonProcessingException {
@@ -160,6 +109,15 @@ public class MappingService {
 
         profileMapper.insert(profile);
         log.info("saved column profile for customer {}", job.getCustomerCode());
+    }
+
+    private String resolveTenantId() {
+        try {
+            Object tenantId = StpUtil.getExtra("tenantId");
+            return tenantId != null ? tenantId.toString() : "default";
+        } catch (Exception e) {
+            return "default";
+        }
     }
 
     private BomJobDO findJob(String jobUuid) {

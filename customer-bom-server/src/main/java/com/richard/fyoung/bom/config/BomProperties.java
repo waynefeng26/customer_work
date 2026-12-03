@@ -40,7 +40,33 @@ public class BomProperties {
     /** 单任务 LLM 批次并发上限 */
     private int perJobLlmLimit = 3;
 
-    /** Worker 轮询间隔（毫秒） */
+    // ===== Agent 编排配置（Harness 重构新增） =====
+
+    /** 是否启用 Agent 驱动编排（false 时回退到原 pipeline 编排，用于灰度过渡） */
+    private boolean agentEnabled = true;
+
+    /** Agent 最大推理迭代轮次（maxIterations） */
+    private int agentMaxIterations = 20;
+
+    /** FlowGuard 中间件推理步数预算上限（超限熔断） */
+    private int agentMaxSteps = 15;
+
+    /** Agent 异步线程池核心线程数 */
+    private int agentPoolCoreSize = 3;
+
+    /** Agent 异步线程池最大线程数 */
+    private int agentPoolMaxSize = 10;
+
+    /** Agent 异步线程池队列容量 */
+    private int agentPoolQueueCapacity = 50;
+
+    /** Agent 线程池优雅关闭等待时间（秒） */
+    private int agentPoolAwaitTerminationSeconds = 120;
+
+    // ===== 以下为原 pipeline 配置（保留兼容，agentEnabled=false 时使用） =====
+
+    /** Worker 轮询间隔（毫秒）（已弃用：Agent 模式下不再使用） */
+    @Deprecated
     private long workerPollIntervalMs = 5000;
 
     /** 确定性步骤超时（分钟） */

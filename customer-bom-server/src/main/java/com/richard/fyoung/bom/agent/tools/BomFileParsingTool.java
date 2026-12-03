@@ -1,0 +1,130 @@
+package com.richard.fyoung.bom.agent.tools;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.richard.fyoung.bom.convert.ColumnMappingResult;
+import com.richard.fyoung.bom.convert.ExcelConvertService;
+import com.richard.fyoung.bom.convert.ExcelParseResult;
+import com.richard.fyoung.bom.domain.entity.BomFileDO;
+import com.richard.fyoung.bom.domain.entity.BomJobDO;
+import com.richard.fyoung.bom.mapper.BomFileMapper;
+import com.richard.fyoung.bom.mapper.BomJobMapper;
+import com.richard.fyoung.customerwork.data.attachment.AttachmentFileStorage;
+import io.agentscope.core.tool.annotation.Tool;
+import io.agentscope.core.tool.annotation.ToolParam;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+
+import java.io.ByteArrayInputStream;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 复合工具：文件解析 + 列映射推断（对应原 PARSING + MAPPING 两个步骤）。
+ *
+ * <p>将原 {@code ParsingStepHandler} 和 {@code MappingStepHandler} 的逻辑
+ * 合并为一次工具调用。LLM 一次调用拿到结果，减少推理轮次。</p>
+ *
+ * <p>内部确定性逻辑：读取 Excel → 解析 sheet/表头候选 → 模板匹配或 AI 推断列映射。
+ * 返回结构化事实供主 Agent 做分叉决策（自动确认 vs 等待用户）。</p>
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class BomFileParsingTool {
+
+    private final ExcelConvertService excelConvertService;
+    private final BomJobMapper jobMapper;
+    private final BomFileMapper fileMapper;
+    private final ObjectMapper objectMapper;
+    private final AttachmentFileStorage fileStorage;
+
+    @Tool(description = "解析客户上传的 BOM Excel 文件并推断列映射。"
+        + "内部完成：读取 Excel → 解析 sheet 和表头候选 → 推断列映射（标准模板精确匹配 / 客户历史模板 / AI 推断）。"
+        + "返回解析结果和映射推断结果，包含映射来源、置信度、是否可自动确认。")
+    public String parseBomFile(
+            @ToolParam(description = "BOM 转换任务 ID") Long jobId) {
+
+        BomJobDO job = jobMapper.selectById(jobId);
+        if (job == null) {
+            return errorResult("任务不存在: " + jobId);
+        }
+
+        try {
+            BomFileDO file = fileMapper.selectById(job.getSourceFileId());
+            if (file == null) {
+                return errorResult("源文件记录不存在");
+            }
+
+            byte[] fileBytes = fileStorage.read(file.getStoragePath());
+            ExcelParseResult parseResult = excelConvertService.parseHeaders(
+                new ByteArrayInputStream(fileBytes), file.getOriginalName());
+
+            int sheetIndex = 0;
+            int headerRow = 0;
+            if (parseResult.getHeaderCandidates() != null && !parseResult.getHeaderCandidates().isEmpty()) {
+                var bestHeader = parseResult.getHeaderCandidates().stream()
+                    .max((a, b) -> Double.compare(a.getConfidence(), b.getConfidence()))
+                    .orElse(parseResult.getHeaderCandidates().get(0));
+                sheetIndex = bestHeader.getSheetIndex();
+                headerRow = bestHeader.getHeaderRow();
+            }
+
+            ColumnMappingResult mappingResult = excelConvertService.inferColumnMapping(
+                job.getCustomerCode(), parseResult);
+
+            // 更新 job
+            job.setSheetName(parseResult.getSheets().isEmpty() ? null
+                : parseResult.getSheets().get(sheetIndex).getName());
+            job.setHeaderRow(headerRow);
+            job.setDataStartRow(headerRow + 1);
+            if (mappingResult.getConfidence() > 0.5 && mappingResult.getMapping() != null) {
+                job.setColumnMapping(objectMapper.writeValueAsString(mappingResult.getMapping()));
+                if (mappingResult.getProfileId() != null) {
+                    job.setProfileId(mappingResult.getProfileId());
+                }
+            }
+            job.setStatus("MAPPING_PENDING");
+            job.setUpdatedAt(LocalDateTime.now());
+            jobMapper.updateById(job);
+
+            // 构建结构化结果——主 Agent 据此做分叉决策
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("success", true);
+            result.put("jobId", jobId);
+            result.put("sheetName", job.getSheetName());
+            result.put("headerRow", headerRow);
+            result.put("sheetCount", parseResult.getSheets().size());
+            result.put("mappingSource", mappingResult.getSource().name());
+            result.put("mappingConfidence", mappingResult.getConfidence());
+            result.put("mappedColumnCount", mappingResult.getMapping() != null
+                ? mappingResult.getMapping().size() : 0);
+            result.put("autoConfirm", mappingResult.isAutoConfirm());
+
+            if (mappingResult.getUnmappedColumns() != null
+                    && !mappingResult.getUnmappedColumns().isEmpty()) {
+                result.put("unmappedColumns", mappingResult.getUnmappedColumns());
+                result.put("needsUserReview", true);
+            } else {
+                result.put("needsUserReview", !mappingResult.isAutoConfirm());
+            }
+
+            result.put("currentStatus", "MAPPING_PENDING");
+
+            log.info("job {} parsed: sheet={}, mapping source={}, confidence={}, autoConfirm={}",
+                job.getJobUuid(), job.getSheetName(), mappingResult.getSource(),
+                mappingResult.getConfidence(), mappingResult.isAutoConfirm());
+
+            return objectMapper.writeValueAsString(result);
+
+        } catch (Exception e) {
+            log.error("parseBomFile failed for job {}", job.getJobUuid(), e);
+            return errorResult("文件解析失败: " + e.getMessage());
+        }
+    }
+
+    private String errorResult(String message) {
+        return "{\"success\":false,\"error\":\"" + message.replace("\"", "'") + "\"}";
+    }
+}
