@@ -22,6 +22,10 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:-root}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-agent_scope_customer_work}
+      # 镜像默认 UTC，会让 NOW()/CURRENT_TIMESTAMP 比本机晚 8 小时；与 JDBC serverTimezone=Asia/Shanghai 对齐
+      TZ: Asia/Shanghai
+    # 同时显式设置 MySQL 全局时区（TZ 只影响 SYSTEM 时区，这里双保险）
+    command: ["--default-time-zone=+08:00"]
     ports: ["3306:3306"]
     # 03-xxl-job 脚本自带 `CREATE DATABASE IF NOT EXISTS xxl_job`，02-customer-admin 脚本建
     # customer_admin 后台库，二者随 MYSQL_DATABASE 一起在容器首次初始化时执行；

@@ -78,9 +78,9 @@ bom:
   # LLM 模型配置
   llm:
     provider: ${BOM_LLM_PROVIDER:openai}
-    name: ${BOM_LLM_MODEL:gpt-4o}
-    api-key: ${BOM_LLM_API_KEY:}
-    base-url: ${BOM_LLM_BASE_URL:}
+    name: ${BOM_LLM_MODEL:glm-5.3-flash}
+    api-key: ${BOM_LLM_API_KEY:93fd494eee864ac69c06f6822473fd28.I2x0VvucB2kC7gYR}
+    base-url: ${BOM_LLM_BASE_URL:https://open.bigmodel.cn/api/coding/paas/v4}
     temperature: 0.1
     max-tokens: 4096
     timeout-seconds: 60
