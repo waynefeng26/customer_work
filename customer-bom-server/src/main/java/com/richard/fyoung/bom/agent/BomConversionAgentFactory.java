@@ -106,6 +106,16 @@ public class BomConversionAgentFactory {
     }
 
     /**
+     * Agent 运行前，按任务持久化状态初始化 FlowGuard 会话。
+     *
+     * <p>release 会在每次运行结束时清空内存状态，而任务可能在用户确认点暂停后恢复，
+     * 因此恢复时必须由数据库状态重建"已完成工具"，否则会被顺序校验误拦截。</p>
+     */
+    public void prepareSession(String sessionId, String jobStatus) {
+        flowGuardMiddleware.initSession(sessionId, jobStatus);
+    }
+
+    /**
      * 任务完成后清理 Agent 关联的 FlowGuard 状态。
      */
     public void releaseAgent(String sessionId) {

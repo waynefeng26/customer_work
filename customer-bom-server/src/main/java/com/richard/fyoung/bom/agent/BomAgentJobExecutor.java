@@ -77,6 +77,8 @@ public class BomAgentJobExecutor {
 
         ReActAgent agent = null;
         try {
+            // 以数据库状态重建 FlowGuard 的"已完成工具"，避免恢复执行时被顺序校验误拦截
+            agentFactory.prepareSession(sessionId, job.getStatus());
             agent = agentFactory.createAgent(jobId, jobUuid);
 
             // 构建初始指令——告诉 Agent 要处理哪个任务、当前状态

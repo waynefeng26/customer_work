@@ -221,6 +221,64 @@ class BomFlowGuardMiddlewareTest {
     }
 
     @Nested
+    class ResumeAfterPause {
+
+        @Test
+        void resumeFromMappingPending_afterClear_runDeterministicMatchAllowed() {
+            // 第一次运行：解析后暂停，finally 清理会话
+            middleware.onActing(null, ctx(SESSION_ID), actingInput("parseBomFile"),
+                in -> Flux.fromIterable(AGENT_EVENTS)).blockLast();
+            middleware.clearSession(SESSION_ID);
+
+            // 恢复运行：由 DB 状态重建已完成工具
+            middleware.initSession(SESSION_ID, "MAPPING_PENDING");
+
+            AtomicInteger calls = new AtomicInteger();
+            StepVerifier.create(middleware.onActing(
+                    null, ctx(SESSION_ID), actingInput("runDeterministicMatch"),
+                    in -> { calls.incrementAndGet(); return Flux.fromIterable(AGENT_EVENTS); }))
+                .expectNextSequence(AGENT_EVENTS)
+                .expectComplete()
+                .verify();
+            assertEquals(1, calls.get());
+        }
+
+        @Test
+        void withoutInit_afterClear_resumeIsRejected() {
+            // 回归：未重建状态时，恢复执行会被误拦截（本次修复要避免的问题）
+            middleware.clearSession(SESSION_ID);
+            StepVerifier.create(middleware.onActing(
+                    null, ctx(SESSION_ID), actingInput("runDeterministicMatch"),
+                    in -> Flux.fromIterable(AGENT_EVENTS)))
+                .expectErrorMatches(e -> e.getMessage().contains("顺序约束违反"))
+                .verify();
+        }
+
+        @Test
+        void initSession_resetsStepBudget() {
+            for (int i = 0; i < 5; i++) {
+                middleware.onAgent(null, ctx(SESSION_ID), userInput(),
+                    in -> Flux.fromIterable(AGENT_EVENTS)).blockLast();
+            }
+            middleware.initSession(SESSION_ID, "MAPPING_PENDING");
+            assertEquals(0, middleware.getStepCount(SESSION_ID));
+        }
+
+        @Test
+        void completedToolsForStatus_mapping() {
+            assertEquals(Set.of(), BomFlowGuardMiddleware.completedToolsForStatus("CREATED"));
+            assertEquals(Set.of(), BomFlowGuardMiddleware.completedToolsForStatus(null));
+            assertEquals(Set.of("parseBomFile"),
+                BomFlowGuardMiddleware.completedToolsForStatus("MAPPING_PENDING"));
+            // MATCHING_DET：匹配可能未完成，必须允许再次调用 runDeterministicMatch
+            assertEquals(Set.of("parseBomFile"),
+                BomFlowGuardMiddleware.completedToolsForStatus("MATCHING_DET"));
+            assertEquals(Set.of("parseBomFile", "runDeterministicMatch"),
+                BomFlowGuardMiddleware.completedToolsForStatus("REVIEW_READY"));
+        }
+    }
+
+    @Nested
     class DynamicContextInjection {
 
         @Test

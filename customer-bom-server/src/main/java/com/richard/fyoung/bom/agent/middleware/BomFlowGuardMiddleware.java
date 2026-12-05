@@ -160,6 +160,49 @@ public class BomFlowGuardMiddleware implements MiddlewareBase {
     }
 
     /**
+     * 根据任务在数据库中的持久化状态，推导"此前已完成的工具"。
+     *
+     * <p>FlowGuard 的内存状态在每次 {@code execute()} 结束时都会被清理，而任务可能在
+     * MAPPING_PENDING 等状态暂停、由用户操作后再次恢复。恢复时必须以数据库状态为准
+     * 重建前置条件，否则从步骤 2 开始的恢复会因 parseBomFile 记录丢失而被顺序校验拦截。</p>
+     *
+     * <ul>
+     *   <li>MAPPING_PENDING：parseBomFile 已完成（该状态由其写入）</li>
+     *   <li>MATCHING_DET：parseBomFile 已完成；匹配可能仍在进行，runDeterministicMatch
+     *       不视为完成（该工具按 extJobId 幂等，恢复时需再次调用以轮询并拉取结果）</li>
+     *   <li>REVIEW_READY / REVIEW_PROCESSING：前三步均已完成</li>
+     *   <li>其余状态（CREATED/PARSING/FAILED 等）：从头开始，无已完成工具</li>
+     * </ul>
+     */
+    static Set<String> completedToolsForStatus(String jobStatus) {
+        if (jobStatus == null) {
+            return Set.of();
+        }
+        switch (jobStatus) {
+            case "MAPPING_PENDING":
+            case "MATCHING_DET":
+                return Set.of("parseBomFile");
+            case "REVIEW_READY":
+            case "REVIEW_PROCESSING":
+                return Set.of("parseBomFile", "runDeterministicMatch");
+            default:
+                return Set.of();
+        }
+    }
+
+    /**
+     * 以任务持久化状态初始化会话：重置计数器，并预置已完成工具。
+     * 须在每次 agent 运行前调用（先于 {@code agent.call()}）。
+     */
+    public void initSession(String sessionId, String jobStatus) {
+        clearSession(sessionId);
+        Set<String> seeded = new LinkedHashSet<>(completedToolsForStatus(jobStatus));
+        completedTools.put(sessionId, seeded);
+        log.info("BOM flow guard: session {} initialized from status {}, completed={}",
+            sessionId, jobStatus, seeded);
+    }
+
+    /**
      * 清理会话状态（任务完成或取消后调用）。
      */
     public void clearSession(String sessionId) {

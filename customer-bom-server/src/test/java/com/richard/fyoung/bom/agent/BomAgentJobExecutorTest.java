@@ -87,6 +87,8 @@ class BomAgentJobExecutorTest {
 
         verify(agent).call(argThat((String instruction) ->
             instruction.contains("步骤 2") && instruction.contains("列映射已由用户确认")), any(RuntimeContext.class));
+        // 恢复执行前必须以 DB 状态重建 FlowGuard 会话
+        verify(agentFactory).prepareSession("bom-test-uuid-2", "MAPPING_PENDING");
     }
 
     @Test
