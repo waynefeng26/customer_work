@@ -2,6 +2,7 @@ package com.richard.fyoung.bom.agent.tools;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.richard.fyoung.bom.agent.BomToolNames;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.domain.entity.BomMatchResultDO;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
@@ -34,7 +35,7 @@ public class BomReviewGenerationTool {
     private final AttachmentFileStorage fileStorage;
     private final ObjectMapper objectMapper;
 
-    @Tool(description = "生成审核工作簿 Excel 文件。"
+    @Tool(name = BomToolNames.GENERATE_REVIEW_WORKBOOK, description = "生成审核工作簿 Excel 文件。"
         + "内部完成：加载所有匹配结果行 → 按源文件行号排序 → 生成带颜色标注的审核 Excel "
         + "（BOM 明细 / 汇总 / 候选对照 / 转换日志 Sheet）→ 上传到 MinIO。"
         + "返回审核文件下载标识和汇总统计。"

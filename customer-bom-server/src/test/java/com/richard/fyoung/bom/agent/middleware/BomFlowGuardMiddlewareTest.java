@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static com.richard.fyoung.bom.agent.BomToolNames.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -67,9 +68,9 @@ class BomFlowGuardMiddlewareTest {
 
         @ParameterizedTest(name = "调用 {0} 前必须完成 {1}")
         @CsvSource({
-            "runDeterministicMatch, parseBomFile",
-            "runAiEnhancement, runDeterministicMatch",
-            "generateReviewWorkbook, runDeterministicMatch"
+            "run_deterministic_match, parse_bom_file",
+            "run_ai_enhancement, run_deterministic_match",
+            "generate_review_workbook, run_deterministic_match"
         })
         void prerequisite_notMet_shouldReject(String toolName, String requiredPre) {
             StepVerifier.create(middleware.onActing(
@@ -85,7 +86,7 @@ class BomFlowGuardMiddlewareTest {
         void parseBomFile_alwaysAllowed() {
             AtomicInteger calls = new AtomicInteger();
             StepVerifier.create(middleware.onActing(
-                    null, ctx(SESSION_ID), actingInput("parseBomFile"),
+                    null, ctx(SESSION_ID), actingInput(PARSE_BOM_FILE),
                     in -> { calls.incrementAndGet(); return Flux.fromIterable(AGENT_EVENTS); }))
                 .expectNextSequence(AGENT_EVENTS)
                 .expectComplete()
@@ -96,13 +97,13 @@ class BomFlowGuardMiddlewareTest {
         @Test
         void runDeterministicMatch_afterParseBomFile_shouldPass() {
             // 完成 parseBomFile
-            middleware.onActing(null, ctx(SESSION_ID), actingInput("parseBomFile"),
+            middleware.onActing(null, ctx(SESSION_ID), actingInput(PARSE_BOM_FILE),
                 in -> Flux.fromIterable(AGENT_EVENTS)).blockLast();
 
             // 然后 runDeterministicMatch 应该通过
             AtomicInteger calls = new AtomicInteger();
             StepVerifier.create(middleware.onActing(
-                    null, ctx(SESSION_ID), actingInput("runDeterministicMatch"),
+                    null, ctx(SESSION_ID), actingInput(RUN_DETERMINISTIC_MATCH),
                     in -> { calls.incrementAndGet(); return Flux.fromIterable(AGENT_EVENTS); }))
                 .expectNextSequence(AGENT_EVENTS)
                 .expectComplete()
@@ -112,7 +113,7 @@ class BomFlowGuardMiddlewareTest {
 
         @Test
         void fullSequence_allToolsInOrder_shouldPass() {
-            String[] tools = {"parseBomFile", "runDeterministicMatch", "runAiEnhancement", "generateReviewWorkbook"};
+            String[] tools = {PARSE_BOM_FILE, RUN_DETERMINISTIC_MATCH, RUN_AI_ENHANCEMENT, GENERATE_REVIEW_WORKBOOK};
 
             for (String tool : tools) {
                 middleware.onActing(null, ctx(SESSION_ID), actingInput(tool),
@@ -127,14 +128,14 @@ class BomFlowGuardMiddlewareTest {
         @Test
         void aiEnhancement_skipped_reviewStillAllowed() {
             // AI 增强是可选的：parse → match → 跳过 AI → review
-            middleware.onActing(null, ctx(SESSION_ID), actingInput("parseBomFile"),
+            middleware.onActing(null, ctx(SESSION_ID), actingInput(PARSE_BOM_FILE),
                 in -> Flux.fromIterable(AGENT_EVENTS)).blockLast();
-            middleware.onActing(null, ctx(SESSION_ID), actingInput("runDeterministicMatch"),
+            middleware.onActing(null, ctx(SESSION_ID), actingInput(RUN_DETERMINISTIC_MATCH),
                 in -> Flux.fromIterable(AGENT_EVENTS)).blockLast();
 
             AtomicInteger calls = new AtomicInteger();
             StepVerifier.create(middleware.onActing(
-                    null, ctx(SESSION_ID), actingInput("generateReviewWorkbook"),
+                    null, ctx(SESSION_ID), actingInput(GENERATE_REVIEW_WORKBOOK),
                     in -> { calls.incrementAndGet(); return Flux.fromIterable(AGENT_EVENTS); }))
                 .expectNextSequence(AGENT_EVENTS)
                 .expectComplete()
@@ -203,7 +204,7 @@ class BomFlowGuardMiddlewareTest {
         @Test
         void clearSession_resetsState() {
             // 完成工具 + 消耗步数
-            middleware.onActing(null, ctx(SESSION_ID), actingInput("parseBomFile"),
+            middleware.onActing(null, ctx(SESSION_ID), actingInput(PARSE_BOM_FILE),
                 in -> Flux.fromIterable(AGENT_EVENTS)).blockLast();
             middleware.onAgent(null, ctx(SESSION_ID), userInput(),
                 in -> Flux.fromIterable(AGENT_EVENTS)).blockLast();
@@ -226,7 +227,7 @@ class BomFlowGuardMiddlewareTest {
         @Test
         void resumeFromMappingPending_afterClear_runDeterministicMatchAllowed() {
             // 第一次运行：解析后暂停，finally 清理会话
-            middleware.onActing(null, ctx(SESSION_ID), actingInput("parseBomFile"),
+            middleware.onActing(null, ctx(SESSION_ID), actingInput(PARSE_BOM_FILE),
                 in -> Flux.fromIterable(AGENT_EVENTS)).blockLast();
             middleware.clearSession(SESSION_ID);
 
@@ -235,7 +236,7 @@ class BomFlowGuardMiddlewareTest {
 
             AtomicInteger calls = new AtomicInteger();
             StepVerifier.create(middleware.onActing(
-                    null, ctx(SESSION_ID), actingInput("runDeterministicMatch"),
+                    null, ctx(SESSION_ID), actingInput(RUN_DETERMINISTIC_MATCH),
                     in -> { calls.incrementAndGet(); return Flux.fromIterable(AGENT_EVENTS); }))
                 .expectNextSequence(AGENT_EVENTS)
                 .expectComplete()
@@ -248,7 +249,7 @@ class BomFlowGuardMiddlewareTest {
             // 回归：未重建状态时，恢复执行会被误拦截（本次修复要避免的问题）
             middleware.clearSession(SESSION_ID);
             StepVerifier.create(middleware.onActing(
-                    null, ctx(SESSION_ID), actingInput("runDeterministicMatch"),
+                    null, ctx(SESSION_ID), actingInput(RUN_DETERMINISTIC_MATCH),
                     in -> Flux.fromIterable(AGENT_EVENTS)))
                 .expectErrorMatches(e -> e.getMessage().contains("顺序约束违反"))
                 .verify();
@@ -268,12 +269,12 @@ class BomFlowGuardMiddlewareTest {
         void completedToolsForStatus_mapping() {
             assertEquals(Set.of(), BomFlowGuardMiddleware.completedToolsForStatus("CREATED"));
             assertEquals(Set.of(), BomFlowGuardMiddleware.completedToolsForStatus(null));
-            assertEquals(Set.of("parseBomFile"),
+            assertEquals(Set.of(PARSE_BOM_FILE),
                 BomFlowGuardMiddleware.completedToolsForStatus("MAPPING_PENDING"));
             // MATCHING_DET：匹配可能未完成，必须允许再次调用 runDeterministicMatch
-            assertEquals(Set.of("parseBomFile"),
+            assertEquals(Set.of(PARSE_BOM_FILE),
                 BomFlowGuardMiddleware.completedToolsForStatus("MATCHING_DET"));
-            assertEquals(Set.of("parseBomFile", "runDeterministicMatch"),
+            assertEquals(Set.of(PARSE_BOM_FILE, RUN_DETERMINISTIC_MATCH),
                 BomFlowGuardMiddleware.completedToolsForStatus("REVIEW_READY"));
         }
     }
@@ -283,15 +284,15 @@ class BomFlowGuardMiddlewareTest {
 
         @Test
         void onSystemPrompt_injectsContext() {
-            middleware.onActing(null, ctx(SESSION_ID), actingInput("parseBomFile"),
+            middleware.onActing(null, ctx(SESSION_ID), actingInput(PARSE_BOM_FILE),
                 in -> Flux.fromIterable(AGENT_EVENTS)).blockLast();
 
             StepVerifier.create(middleware.onSystemPrompt(null, ctx(SESSION_ID), "BASE PROMPT"))
                 .assertNext(prompt -> {
                     assertTrue(prompt.contains("BASE PROMPT"));
                     assertTrue(prompt.contains("当前编排状态"));
-                    assertTrue(prompt.contains("parseBomFile"));
-                    assertTrue(prompt.contains("runDeterministicMatch"));
+                    assertTrue(prompt.contains(PARSE_BOM_FILE));
+                    assertTrue(prompt.contains(RUN_DETERMINISTIC_MATCH));
                 })
                 .expectComplete()
                 .verify();
@@ -315,7 +316,7 @@ class BomFlowGuardMiddlewareTest {
         @Test
         void allPrerequisites_referenceExistingTools() {
             Set<String> allTools = Set.of(
-                "parseBomFile", "runDeterministicMatch", "runAiEnhancement", "generateReviewWorkbook");
+                PARSE_BOM_FILE, RUN_DETERMINISTIC_MATCH, RUN_AI_ENHANCEMENT, GENERATE_REVIEW_WORKBOOK);
 
             for (var entry : BomFlowGuardMiddleware.TOOL_PREREQUISITES.entrySet()) {
                 assertTrue(allTools.contains(entry.getKey()),
@@ -329,7 +330,7 @@ class BomFlowGuardMiddlewareTest {
 
         @Test
         void parseBomFile_hasNoPrerequisites() {
-            assertNull(BomFlowGuardMiddleware.TOOL_PREREQUISITES.get("parseBomFile"),
+            assertNull(BomFlowGuardMiddleware.TOOL_PREREQUISITES.get(PARSE_BOM_FILE),
                 "parseBomFile 是第一个工具，不应有前置条件");
         }
     }

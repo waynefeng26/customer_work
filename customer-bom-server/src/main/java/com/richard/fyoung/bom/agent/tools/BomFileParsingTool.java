@@ -2,6 +2,7 @@ package com.richard.fyoung.bom.agent.tools;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.richard.fyoung.bom.agent.BomToolNames;
 import com.richard.fyoung.bom.convert.ColumnMappingResult;
 import com.richard.fyoung.bom.convert.ExcelConvertService;
 import com.richard.fyoung.bom.convert.ExcelParseResult;
@@ -47,7 +48,7 @@ public class BomFileParsingTool {
     private final ObjectMapper objectMapper;
     private final AttachmentFileStorage fileStorage;
 
-    @Tool(description = "解析客户上传的 BOM Excel 文件并推断列映射。"
+    @Tool(name = BomToolNames.PARSE_BOM_FILE, description = "解析客户上传的 BOM Excel 文件并推断列映射。"
         + "内部完成：读取 Excel → 解析 sheet 和表头候选 → 推断列映射（标准模板精确匹配 / 客户历史模板 / AI 推断）。"
         + "返回解析结果和映射推断结果，包含映射来源、置信度、是否可自动确认。")
     public String parseBomFile(

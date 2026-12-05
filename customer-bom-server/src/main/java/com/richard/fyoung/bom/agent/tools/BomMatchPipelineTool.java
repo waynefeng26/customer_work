@@ -3,6 +3,7 @@ package com.richard.fyoung.bom.agent.tools;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.richard.fyoung.bom.agent.BomToolNames;
 import com.richard.fyoung.bom.client.BomServiceClient;
 import com.richard.fyoung.bom.client.dto.BomStatusResponse;
 import com.richard.fyoung.bom.client.dto.CreateBomRequest;
@@ -62,7 +63,7 @@ public class BomMatchPipelineTool {
     private static final int MAX_POLLS = 200;
     private static final int PAGE_SIZE = 500;
 
-    @Tool(description = "执行确定性匹配全流程。"
+    @Tool(name = BomToolNames.RUN_DETERMINISTIC_MATCH, description = "执行确定性匹配全流程。"
         + "内部完成：将客户 Excel 转换为标准模板格式 → 上传到 MinIO → "
         + "调用现有 BOM 匹配服务（Level 1~3：编码映射/MPN/AVL）→ 轮询等待完成 → "
         + "拉取匹配结果写入数据库。"

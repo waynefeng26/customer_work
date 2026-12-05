@@ -1,5 +1,6 @@
 package com.richard.fyoung.bom.agent.middleware;
 
+import com.richard.fyoung.bom.agent.BomToolNames;
 import com.richard.fyoung.bom.config.BomProperties;
 import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
@@ -24,13 +25,18 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
+import static com.richard.fyoung.bom.agent.BomToolNames.GENERATE_REVIEW_WORKBOOK;
+import static com.richard.fyoung.bom.agent.BomToolNames.PARSE_BOM_FILE;
+import static com.richard.fyoung.bom.agent.BomToolNames.RUN_AI_ENHANCEMENT;
+import static com.richard.fyoung.bom.agent.BomToolNames.RUN_DETERMINISTIC_MATCH;
+
 /**
  * BOM 流程守卫中间件（Harness 控制面第 2 层：代码强制）。
  *
  * <p>利用 {@link MiddlewareBase} 的 hook 位实现三类硬约束，不可被 LLM 绕过：</p>
  * <ol>
  *   <li><b>顺序硬校验（onActing）</b>：确保工具按 SOP 顺序调用。
- *       例如"未调用 parseBomFile 前，拒绝执行 runDeterministicMatch"。
+     *       例如"未调用 parse_bom_file 前，拒绝执行 run_deterministic_match"。
  *       原 Dify 的不可违反边在此变成代码断言。</li>
  *   <li><b>步数预算熔断（onAgent）</b>：整次运行的推理轮次上限，
  *       超限后强制结束并返回错误，防止 LLM 死循环。</li>
@@ -49,12 +55,13 @@ public class BomFlowGuardMiddleware implements MiddlewareBase {
 
     /**
      * 工具调用的合法前置条件。
-     * key = 工具方法名, value = 该工具调用前必须已调用过的工具集合。
+     * key = 工具名（{@code @Tool(name)}，见 {@link BomToolNames}）,
+     * value = 该工具调用前必须已调用过的工具集合。
      */
     static final Map<String, Set<String>> TOOL_PREREQUISITES = Map.of(
-        "runDeterministicMatch", Set.of("parseBomFile"),
-        "runAiEnhancement", Set.of("runDeterministicMatch"),
-        "generateReviewWorkbook", Set.of("runDeterministicMatch")
+        RUN_DETERMINISTIC_MATCH, Set.of(PARSE_BOM_FILE),
+        RUN_AI_ENHANCEMENT, Set.of(RUN_DETERMINISTIC_MATCH),
+        GENERATE_REVIEW_WORKBOOK, Set.of(RUN_DETERMINISTIC_MATCH)
     );
 
     /** 每个会话的已完成工具记录。 */
@@ -164,11 +171,11 @@ public class BomFlowGuardMiddleware implements MiddlewareBase {
      *
      * <p>FlowGuard 的内存状态在每次 {@code execute()} 结束时都会被清理，而任务可能在
      * MAPPING_PENDING 等状态暂停、由用户操作后再次恢复。恢复时必须以数据库状态为准
-     * 重建前置条件，否则从步骤 2 开始的恢复会因 parseBomFile 记录丢失而被顺序校验拦截。</p>
+     * 重建前置条件，否则从步骤 2 开始的恢复会因 parse_bom_file 记录丢失而被顺序校验拦截。</p>
      *
      * <ul>
-     *   <li>MAPPING_PENDING：parseBomFile 已完成（该状态由其写入）</li>
-     *   <li>MATCHING_DET：parseBomFile 已完成；匹配可能仍在进行，runDeterministicMatch
+     *   <li>MAPPING_PENDING：parse_bom_file 已完成（该状态由其写入）</li>
+     *   <li>MATCHING_DET：parse_bom_file 已完成；匹配可能仍在进行，run_deterministic_match
      *       不视为完成（该工具按 extJobId 幂等，恢复时需再次调用以轮询并拉取结果）</li>
      *   <li>REVIEW_READY / REVIEW_PROCESSING：前三步均已完成</li>
      *   <li>其余状态（CREATED/PARSING/FAILED 等）：从头开始，无已完成工具</li>
@@ -181,10 +188,10 @@ public class BomFlowGuardMiddleware implements MiddlewareBase {
         switch (jobStatus) {
             case "MAPPING_PENDING":
             case "MATCHING_DET":
-                return Set.of("parseBomFile");
+                return Set.of(PARSE_BOM_FILE);
             case "REVIEW_READY":
             case "REVIEW_PROCESSING":
-                return Set.of("parseBomFile", "runDeterministicMatch");
+                return Set.of(PARSE_BOM_FILE, RUN_DETERMINISTIC_MATCH);
             default:
                 return Set.of();
         }
@@ -226,18 +233,18 @@ public class BomFlowGuardMiddleware implements MiddlewareBase {
     }
 
     private String inferNextStep(Set<String> completed) {
-        if (!completed.contains("parseBomFile")) {
-            return "parseBomFile（解析文件与推断列映射）";
+        if (!completed.contains(PARSE_BOM_FILE)) {
+            return PARSE_BOM_FILE + "（解析文件与推断列映射）";
         }
-        if (!completed.contains("runDeterministicMatch")) {
-            return "runDeterministicMatch（执行确定性匹配）";
+        if (!completed.contains(RUN_DETERMINISTIC_MATCH)) {
+            return RUN_DETERMINISTIC_MATCH + "（执行确定性匹配）";
         }
-        if (!completed.contains("runAiEnhancement")
-                && !completed.contains("generateReviewWorkbook")) {
-            return "runAiEnhancement（AI 增强，条件执行）或 generateReviewWorkbook";
+        if (!completed.contains(RUN_AI_ENHANCEMENT)
+                && !completed.contains(GENERATE_REVIEW_WORKBOOK)) {
+            return RUN_AI_ENHANCEMENT + "（AI 增强，条件执行）或 " + GENERATE_REVIEW_WORKBOOK;
         }
-        if (!completed.contains("generateReviewWorkbook")) {
-            return "generateReviewWorkbook（生成审核工作簿）";
+        if (!completed.contains(GENERATE_REVIEW_WORKBOOK)) {
+            return GENERATE_REVIEW_WORKBOOK + "（生成审核工作簿）";
         }
         return "（流程已完成）";
     }

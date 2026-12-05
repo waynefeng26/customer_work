@@ -2,6 +2,7 @@ package com.richard.fyoung.bom.agent.tools;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.richard.fyoung.bom.agent.BomToolNames;
 import com.richard.fyoung.bom.config.BomProperties;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.domain.entity.BomMatchResultDO;
@@ -44,7 +45,7 @@ public class BomAiEnhancementTool {
     private final BomProperties bomProperties;
     private final ObjectMapper objectMapper;
 
-    @Tool(description = "对未匹配行执行 AI 增强全流程。"
+    @Tool(name = BomToolNames.RUN_AI_ENHANCEMENT, description = "对未匹配行执行 AI 增强全流程。"
         + "内部按固定顺序完成 4 个阶段：Level 0 历史确认复用 → Level 4 参数匹配（Jev 分类 + 参数抽取）→ "
         + "交叉校验（已匹配行的参数一致性检查）→ 风险分级（逐行标注 GREEN/YELLOW/ORANGE/RED/GRAY）。"
         + "返回增强统计，包含各阶段命中数和最终风险分布。"
