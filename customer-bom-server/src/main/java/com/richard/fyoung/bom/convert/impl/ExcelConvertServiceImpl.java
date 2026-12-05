@@ -274,19 +274,37 @@ public class ExcelConvertServiceImpl implements ExcelConvertService {
 
     // ==================== parseHeaders 辅助方法 ====================
 
+    /**
+     * 找主 sheet：优先名称含 "bom" 的 sheet 中数据行最多的；
+     * 没有含 "bom" 的 sheet 时，取全部 sheet 中数据行最多的。
+     * <p>数据行数按 {@link Sheet#getLastRowNum()} 近似（与"非空 sheet"判定口径一致），
+     * 行数并列时取工作簿顺序靠前的 sheet；所有 sheet 都无数据时返回 null。</p>
+     */
     private Sheet findMainSheet(Workbook workbook) {
         if (workbook.getNumberOfSheets() == 0) return null;
+
+        Sheet bestBomSheet = null;
+        Sheet bestSheet = null;
+        int bestBomLastRowNum = 0;
+        int bestLastRowNum = 0;
+
         for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
             Sheet sheet = workbook.getSheetAt(i);
-            if (sheet.getSheetName().toLowerCase().contains("bom")) {
-                if (sheet.getLastRowNum() > 0) return sheet;
+            int lastRowNum = sheet.getLastRowNum();
+            if (lastRowNum <= 0) continue; // 空表或仅一行，沿用"有数据"判定
+
+            if (lastRowNum > bestLastRowNum) {
+                bestLastRowNum = lastRowNum;
+                bestSheet = sheet;
+            }
+            if (sheet.getSheetName().toLowerCase().contains("bom")
+                    && lastRowNum > bestBomLastRowNum) {
+                bestBomLastRowNum = lastRowNum;
+                bestBomSheet = sheet;
             }
         }
-        for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
-            Sheet sheet = workbook.getSheetAt(i);
-            if (sheet.getLastRowNum() > 0) return sheet;
-        }
-        return null;
+
+        return bestBomSheet != null ? bestBomSheet : bestSheet;
     }
 
     private List<ExcelParseResult.HeaderCandidate> detectHeaderCandidates(Sheet sheet) {

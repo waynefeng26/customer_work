@@ -107,6 +107,54 @@ class ExcelConvertServiceImplTest {
             assertNotNull(result);
             assertTrue(result.getHeaderCandidates().isEmpty());
         }
+
+        @Test
+        void bomSheets_mostDataRowsPreferred() throws Exception {
+            // 两个名称含 bom 的 sheet：取数据行最多的（第二个），而非第一个
+            byte[] excel = createBomSheetsWithDifferentRows();
+            ExcelParseResult result = service.parseHeaders(
+                new ByteArrayInputStream(excel), "bom-multi.xlsx");
+
+            assertFalse(result.getHeaderCandidates().isEmpty());
+            assertEquals(1, result.getHeaderCandidates().get(0).getSheetIndex(),
+                "应选数据行最多的 bom sheet");
+        }
+
+        @Test
+        void noBomSheet_mostDataRowsPreferred() throws Exception {
+            // 没有 bom 命名的 sheet：取数据行最多的（第二个）
+            byte[] excel = createNonBomSheetsWithDifferentRows();
+            ExcelParseResult result = service.parseHeaders(
+                new ByteArrayInputStream(excel), "nobom.xlsx");
+
+            assertFalse(result.getHeaderCandidates().isEmpty());
+            assertEquals(1, result.getHeaderCandidates().get(0).getSheetIndex(),
+                "没有 bom sheet 时应选数据行最多的");
+        }
+
+        @Test
+        void bomSheetPreferredOverLargerNonBomSheet() throws Exception {
+            // bom 命名优先级行数：非 bom sheet 数据行更多，仍应选 bom sheet（index 1）
+            byte[] excel = createBomAndLargerNonBomSheets();
+            ExcelParseResult result = service.parseHeaders(
+                new ByteArrayInputStream(excel), "bom-priority.xlsx");
+
+            assertFalse(result.getHeaderCandidates().isEmpty());
+            assertEquals(1, result.getHeaderCandidates().get(0).getSheetIndex(),
+                "含 bom 的 sheet 应优先于数据行更多的非 bom sheet");
+        }
+
+        @Test
+        void emptyBomSheet_fallbackToDataSheet() throws Exception {
+            // 含 bom 的 sheet 均无数据：回落到数据行最多的 sheet（index 1）
+            byte[] excel = createEmptyBomAndDataSheets();
+            ExcelParseResult result = service.parseHeaders(
+                new ByteArrayInputStream(excel), "bom-empty.xlsx");
+
+            assertFalse(result.getHeaderCandidates().isEmpty());
+            assertEquals(1, result.getHeaderCandidates().get(0).getSheetIndex(),
+                "bom sheet 无数据时应回落到有数据的 sheet");
+        }
     }
 
     // ==================== convert 测试 ====================
@@ -295,6 +343,55 @@ class ExcelConvertServiceImplTest {
         try (XSSFWorkbook wb = new XSSFWorkbook()) {
             wb.createSheet("Sheet1");
             return toBytes(wb);
+        }
+    }
+
+    /** 两个名称含 bom 的 sheet，第二个数据行更多（应被选为主 sheet）。 */
+    private byte[] createBomSheetsWithDifferentRows() throws Exception {
+        try (XSSFWorkbook wb = new XSSFWorkbook()) {
+            writeSheetWithHeaderAndData(wb.createSheet("BOM"), 1);
+            writeSheetWithHeaderAndData(wb.createSheet("BOM-Backup"), 3);
+            return toBytes(wb);
+        }
+    }
+
+    /** 两个不含 bom 的 sheet，第二个数据行更多（应被选为主 sheet）。 */
+    private byte[] createNonBomSheetsWithDifferentRows() throws Exception {
+        try (XSSFWorkbook wb = new XSSFWorkbook()) {
+            writeSheetWithHeaderAndData(wb.createSheet("Summary"), 1);
+            writeSheetWithHeaderAndData(wb.createSheet("Detail"), 3);
+            return toBytes(wb);
+        }
+    }
+
+    /** 非 bom sheet（index 0）数据行更多，bom sheet（index 1）行数少——bom 命名应胜出。 */
+    private byte[] createBomAndLargerNonBomSheets() throws Exception {
+        try (XSSFWorkbook wb = new XSSFWorkbook()) {
+            writeSheetWithHeaderAndData(wb.createSheet("Data"), 5);
+            writeSheetWithHeaderAndData(wb.createSheet("BOM"), 1);
+            return toBytes(wb);
+        }
+    }
+
+    /** bom sheet 无数据，非 bom sheet（index 1）有数据——应回落到有数据的 sheet。 */
+    private byte[] createEmptyBomAndDataSheets() throws Exception {
+        try (XSSFWorkbook wb = new XSSFWorkbook()) {
+            wb.createSheet("BOM");
+            writeSheetWithHeaderAndData(wb.createSheet("Data"), 2);
+            return toBytes(wb);
+        }
+    }
+
+    /** 写一行 3 列文本表头 + 指定行数的数据，保证该 sheet 能产出表头候选。 */
+    private void writeSheetWithHeaderAndData(Sheet sheet, int dataRows) {
+        Row header = sheet.createRow(0);
+        header.createCell(0).setCellValue("Part");
+        header.createCell(1).setCellValue("Qty");
+        header.createCell(2).setCellValue("Note");
+        for (int r = 1; r <= dataRows; r++) {
+            Row row = sheet.createRow(r);
+            row.createCell(0).setCellValue("PN-" + r);
+            row.createCell(1).setCellValue(r);
         }
     }
 
