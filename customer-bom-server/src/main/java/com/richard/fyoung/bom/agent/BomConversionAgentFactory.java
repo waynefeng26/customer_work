@@ -97,7 +97,7 @@ public class BomConversionAgentFactory {
             .toolkit(toolkit)
             .enableTaskList()
             .middleware(flowGuardMiddleware)
-            .maxIterations(bomProperties.getAgentMaxIterations())
+            .maxIters(bomProperties.getAgentMaxIterations())
             .build();
 
         log.info("BOM conversion agent created: jobId={}, jobUuid={}, model={}",

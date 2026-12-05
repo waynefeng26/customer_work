@@ -19,8 +19,8 @@ import com.richard.fyoung.bom.mapper.BomFileMapper;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.bom.mapper.BomMatchResultMapper;
 import com.richard.fyoung.customerwork.data.attachment.AttachmentFileStorage;
-import io.agentscope.core.tool.annotation.Tool;
-import io.agentscope.core.tool.annotation.ToolParam;
+import io.agentscope.core.tool.Tool;
+import io.agentscope.core.tool.ToolParam;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -69,7 +69,7 @@ public class BomMatchPipelineTool {
         + "返回匹配统计（总行数、已匹配数、未匹配数），用于决策是否启动 AI 增强。"
         + "此工具仅在列映射已确认后调用。")
     public String runDeterministicMatch(
-            @ToolParam(description = "BOM 转换任务 ID") Long jobId) {
+            @ToolParam(name = "jobId", description = "BOM 转换任务 ID") Long jobId) {
 
         BomJobDO job = jobMapper.selectById(jobId);
         if (job == null) {

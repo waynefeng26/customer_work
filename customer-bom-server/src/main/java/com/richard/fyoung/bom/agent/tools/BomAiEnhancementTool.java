@@ -11,8 +11,8 @@ import com.richard.fyoung.bom.enhance.Level4ParamMatcher;
 import com.richard.fyoung.bom.enhance.RiskGrader;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.bom.mapper.BomMatchResultMapper;
-import io.agentscope.core.tool.annotation.Tool;
-import io.agentscope.core.tool.annotation.ToolParam;
+import io.agentscope.core.tool.Tool;
+import io.agentscope.core.tool.ToolParam;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -50,7 +50,7 @@ public class BomAiEnhancementTool {
         + "返回增强统计，包含各阶段命中数和最终风险分布。"
         + "此工具仅在确定性匹配有未匹配行时调用。")
     public String runAiEnhancement(
-            @ToolParam(description = "BOM 转换任务 ID") Long jobId) {
+            @ToolParam(name = "jobId", description = "BOM 转换任务 ID") Long jobId) {
 
         BomJobDO job = jobMapper.selectById(jobId);
         if (job == null) {

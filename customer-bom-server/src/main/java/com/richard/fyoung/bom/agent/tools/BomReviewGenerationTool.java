@@ -8,8 +8,8 @@ import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.bom.mapper.BomMatchResultMapper;
 import com.richard.fyoung.bom.review.ReviewWorkbookExporter;
 import com.richard.fyoung.customerwork.data.attachment.AttachmentFileStorage;
-import io.agentscope.core.tool.annotation.Tool;
-import io.agentscope.core.tool.annotation.ToolParam;
+import io.agentscope.core.tool.Tool;
+import io.agentscope.core.tool.ToolParam;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -40,7 +40,7 @@ public class BomReviewGenerationTool {
         + "返回审核文件下载标识和汇总统计。"
         + "此工具在确定性匹配（和可选的 AI 增强）完成后调用。")
     public String generateReviewWorkbook(
-            @ToolParam(description = "BOM 转换任务 ID") Long jobId) {
+            @ToolParam(name = "jobId", description = "BOM 转换任务 ID") Long jobId) {
 
         BomJobDO job = jobMapper.selectById(jobId);
         if (job == null) {

@@ -1,16 +1,19 @@
 package com.richard.fyoung.bom.agent.tools;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.richard.fyoung.bom.convert.ColumnMappingResult;
 import com.richard.fyoung.bom.convert.ExcelConvertService;
 import com.richard.fyoung.bom.convert.ExcelParseResult;
+import com.richard.fyoung.bom.domain.entity.BomColumnProfileDO;
 import com.richard.fyoung.bom.domain.entity.BomFileDO;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
+import com.richard.fyoung.bom.mapper.BomColumnProfileMapper;
 import com.richard.fyoung.bom.mapper.BomFileMapper;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.customerwork.data.attachment.AttachmentFileStorage;
-import io.agentscope.core.tool.annotation.Tool;
-import io.agentscope.core.tool.annotation.ToolParam;
+import io.agentscope.core.tool.Tool;
+import io.agentscope.core.tool.ToolParam;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -34,9 +37,13 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class BomFileParsingTool {
 
+    /** 自动确认的置信度下限，与 MappingStepHandler 保持一致 */
+    private static final double AUTO_CONFIRM_THRESHOLD = 0.9;
+
     private final ExcelConvertService excelConvertService;
     private final BomJobMapper jobMapper;
     private final BomFileMapper fileMapper;
+    private final BomColumnProfileMapper profileMapper;
     private final ObjectMapper objectMapper;
     private final AttachmentFileStorage fileStorage;
 
@@ -44,7 +51,7 @@ public class BomFileParsingTool {
         + "内部完成：读取 Excel → 解析 sheet 和表头候选 → 推断列映射（标准模板精确匹配 / 客户历史模板 / AI 推断）。"
         + "返回解析结果和映射推断结果，包含映射来源、置信度、是否可自动确认。")
     public String parseBomFile(
-            @ToolParam(description = "BOM 转换任务 ID") Long jobId) {
+            @ToolParam(name = "jobId", description = "BOM 转换任务 ID") Long jobId) {
 
         BomJobDO job = jobMapper.selectById(jobId);
         if (job == null) {
@@ -89,6 +96,8 @@ public class BomFileParsingTool {
             job.setUpdatedAt(LocalDateTime.now());
             jobMapper.updateById(job);
 
+            boolean autoConfirm = canAutoConfirm(job, mappingResult);
+
             // 构建结构化结果——主 Agent 据此做分叉决策
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("success", true);
@@ -100,27 +109,52 @@ public class BomFileParsingTool {
             result.put("mappingConfidence", mappingResult.getConfidence());
             result.put("mappedColumnCount", mappingResult.getMapping() != null
                 ? mappingResult.getMapping().size() : 0);
-            result.put("autoConfirm", mappingResult.isAutoConfirm());
+            result.put("autoConfirm", autoConfirm);
 
             if (mappingResult.getUnmappedColumns() != null
                     && !mappingResult.getUnmappedColumns().isEmpty()) {
                 result.put("unmappedColumns", mappingResult.getUnmappedColumns());
                 result.put("needsUserReview", true);
             } else {
-                result.put("needsUserReview", !mappingResult.isAutoConfirm());
+                result.put("needsUserReview", !autoConfirm);
             }
 
             result.put("currentStatus", "MAPPING_PENDING");
 
             log.info("job {} parsed: sheet={}, mapping source={}, confidence={}, autoConfirm={}",
                 job.getJobUuid(), job.getSheetName(), mappingResult.getSource(),
-                mappingResult.getConfidence(), mappingResult.isAutoConfirm());
+                mappingResult.getConfidence(), autoConfirm);
 
             return objectMapper.writeValueAsString(result);
 
         } catch (Exception e) {
             log.error("parseBomFile failed for job {}", job.getJobUuid(), e);
             return errorResult("文件解析失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 是否可自动确认列映射（与原 MappingStepHandler 判定一致）：
+     * 来源为历史模板（PROFILE）或 AI，置信度 >= 0.9，且该客户存在 autoConfirm=true 的模板。
+     */
+    private boolean canAutoConfirm(BomJobDO job, ColumnMappingResult mappingResult) {
+        ColumnMappingResult.MappingSource source = mappingResult.getSource();
+        if (source != ColumnMappingResult.MappingSource.PROFILE
+                && source != ColumnMappingResult.MappingSource.AI) {
+            return false;
+        }
+        if (mappingResult.getConfidence() < AUTO_CONFIRM_THRESHOLD) {
+            return false;
+        }
+        try {
+            Long count = profileMapper.selectCount(
+                new LambdaQueryWrapper<BomColumnProfileDO>()
+                    .eq(BomColumnProfileDO::getCustomerCode, job.getCustomerCode())
+                    .eq(BomColumnProfileDO::getAutoConfirm, true));
+            return count != null && count > 0;
+        } catch (Exception e) {
+            log.warn("Failed to check autoConfirm for customer {}", job.getCustomerCode(), e);
+            return false;
         }
     }
 

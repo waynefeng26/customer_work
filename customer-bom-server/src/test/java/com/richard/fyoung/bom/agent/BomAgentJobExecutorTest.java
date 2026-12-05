@@ -3,6 +3,7 @@ package com.richard.fyoung.bom.agent;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
 import io.agentscope.core.ReActAgent;
+import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.TextBlock;
@@ -59,7 +60,7 @@ class BomAgentJobExecutorTest {
         Msg doneMsg = Msg.builder().role(MsgRole.ASSISTANT)
             .content(TextBlock.builder().text("done").build()).build();
         ReActAgent agent = mock(ReActAgent.class);
-        when(agent.call(anyString(), any())).thenReturn(Mono.just(doneMsg));
+        when(agent.call(anyString(), any(RuntimeContext.class))).thenReturn(Mono.just(doneMsg));
         when(agentFactory.createAgent(1L, "test-uuid-1")).thenReturn(agent);
 
         executor.execute(1L);
@@ -67,7 +68,7 @@ class BomAgentJobExecutorTest {
         // 验证 Agent 被创建并调用
         verify(agentFactory).createAgent(1L, "test-uuid-1");
         verify(agent).call(argThat((String instruction) ->
-            instruction.contains("步骤 1") && instruction.contains("test-customer")), any());
+            instruction.contains("步骤 1") && instruction.contains("test-customer")), any(RuntimeContext.class));
         verify(agentFactory).releaseAgent("bom-test-uuid-1");
     }
 
@@ -79,13 +80,13 @@ class BomAgentJobExecutorTest {
         Msg doneMsg = Msg.builder().role(MsgRole.ASSISTANT)
             .content(TextBlock.builder().text("done").build()).build();
         ReActAgent agent = mock(ReActAgent.class);
-        when(agent.call(anyString(), any())).thenReturn(Mono.just(doneMsg));
+        when(agent.call(anyString(), any(RuntimeContext.class))).thenReturn(Mono.just(doneMsg));
         when(agentFactory.createAgent(2L, "test-uuid-2")).thenReturn(agent);
 
         executor.execute(2L);
 
         verify(agent).call(argThat((String instruction) ->
-            instruction.contains("步骤 2") && instruction.contains("列映射已由用户确认")), any());
+            instruction.contains("步骤 2") && instruction.contains("列映射已由用户确认")), any(RuntimeContext.class));
     }
 
     @Test
@@ -94,16 +95,16 @@ class BomAgentJobExecutorTest {
         when(jobMapper.selectById(3L)).thenReturn(job);
 
         ReActAgent agent = mock(ReActAgent.class);
-        when(agent.call(anyString(), any())).thenReturn(Mono.error(new RuntimeException("LLM timeout")));
+        when(agent.call(anyString(), any(RuntimeContext.class))).thenReturn(Mono.error(new RuntimeException("LLM timeout")));
         when(agentFactory.createAgent(3L, "test-uuid-3")).thenReturn(agent);
 
         executor.execute(3L);
 
         // 验证标记为 FAILED
         verify(jobMapper, atLeast(2)).selectById(3L);
-        verify(jobMapper).updateById(argThat(j ->
-            "FAILED".equals(((BomJobDO) j).getStatus())
-                && ((BomJobDO) j).getErrorMessage().contains("LLM timeout")));
+        verify(jobMapper).updateById(argThat((BomJobDO j) ->
+            "FAILED".equals(j.getStatus())
+                && j.getErrorMessage().contains("LLM timeout")));
         // 验证清理
         verify(agentFactory).releaseAgent("bom-test-uuid-3");
     }
@@ -116,7 +117,7 @@ class BomAgentJobExecutorTest {
         Msg doneMsg = Msg.builder().role(MsgRole.ASSISTANT)
             .content(TextBlock.builder().text("BOM 转换完成").build()).build();
         ReActAgent agent = mock(ReActAgent.class);
-        when(agent.call(anyString(), any())).thenReturn(Mono.just(doneMsg));
+        when(agent.call(anyString(), any(RuntimeContext.class))).thenReturn(Mono.just(doneMsg));
         when(agentFactory.createAgent(4L, "test-uuid-4")).thenReturn(agent);
 
         executor.execute(4L);
