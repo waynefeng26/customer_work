@@ -92,10 +92,8 @@ public class AssemblingStepHandler implements StepHandler {
                 pageNo++;
             }
 
-            // 3. 批量插入
-            for (BomMatchResultDO r : allResults) {
-                resultMapper.insert(r);
-            }
+            // 3. 批量插入（BaseMapper#insert(Collection)，内部按 1000 行分块 flush+commit）
+            resultMapper.insert(allResults);
 
             // 4. 统计
             long greenRows = allResults.stream().filter(r -> "GREEN".equals(r.getRiskLevel())).count();

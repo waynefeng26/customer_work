@@ -5,7 +5,9 @@ spring:
   application:
     name: customer-bom-server
   datasource:
-    url: jdbc:mysql://${BOM_MYSQL_HOST:127.0.0.1}:${BOM_MYSQL_PORT:3306}/${BOM_MYSQL_DB:customer_bom}?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    # rewriteBatchedStatements=true：让 MySQL 驱动把 JDBC 批量改写成多值 INSERT，
+    # BomMatchPipelineTool 的批量写入没有它时仍是逐条发语句
+    url: jdbc:mysql://${BOM_MYSQL_HOST:127.0.0.1}:${BOM_MYSQL_PORT:3306}/${BOM_MYSQL_DB:customer_bom}?useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true
     username: ${BOM_MYSQL_USER:root}
     password: ${BOM_MYSQL_PASSWORD:root}
     driver-class-name: com.mysql.cj.jdbc.Driver

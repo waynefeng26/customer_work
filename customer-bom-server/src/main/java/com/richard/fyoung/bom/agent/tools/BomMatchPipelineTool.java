@@ -59,7 +59,7 @@ public class BomMatchPipelineTool {
     private final AttachmentFileStorage fileStorage;
     private final ObjectMapper objectMapper;
 
-    private static final int POLL_INTERVAL_MS = 3000;
+    private static final int POLL_INTERVAL_MS = 5000;
     private static final int MAX_POLLS = 200;
     private static final int PAGE_SIZE = 500;
 
@@ -174,9 +174,8 @@ public class BomMatchPipelineTool {
                 pageNo++;
             }
 
-            for (BomMatchResultDO r : allResults) {
-                resultMapper.insert(r);
-            }
+            // 批量写入（BaseMapper#insert(Collection)，内部按 1000 行分块 flush+commit）
+            resultMapper.insert(allResults);
 
             // ========== 阶段 D：统计 + 返回结构化结果 ==========
             long matchedRows = allResults.stream().filter(r -> r.getMatchStatus() == 1).count();
