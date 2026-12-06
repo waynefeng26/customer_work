@@ -282,8 +282,8 @@ MCP 协议本身不适合传输大文件（Excel 通常几百 KB 到几 MB）。
 
 ### 7.5 MCP Server 技术选型
 
-bom-server 使用 Spring MCP Server（`spring-ai-mcp-server-webmvc` 或 AgentScope 内置的
-MCP Server 支持）暴露 Streamable-HTTP 端点。
+bom-server 使用 AgentScope 内置的 MCP Server 支持暴露 Streamable-HTTP 端点。
+AgentScope 2.0.5 已内置 MCP Server 能力，与项目的框架版本一致，无需引入额外依赖。
 
 端点地址示例：`http://bom-server:8083/mcp`
 
