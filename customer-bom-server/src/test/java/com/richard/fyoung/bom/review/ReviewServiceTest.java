@@ -5,8 +5,6 @@ import com.richard.fyoung.bom.domain.entity.BomFileDO;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.domain.entity.BomReviewLineDO;
 import com.richard.fyoung.bom.mapper.*;
-import com.richard.fyoung.bom.pipeline.BomJobStateMachine;
-import com.richard.fyoung.bom.pipeline.BomTaskQueue;
 import com.richard.fyoung.bom.service.ReviewService;
 import com.richard.fyoung.customerwork.data.attachment.AttachmentFileStorage;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,8 +31,6 @@ class ReviewServiceTest {
     @Mock BomFileMapper fileMapper;
     @Mock BomReviewMapper reviewMapper;
     @Mock BomReviewLineMapper reviewLineMapper;
-    @Mock BomJobStateMachine stateMachine;
-    @Mock BomTaskQueue taskQueue;
     @Spy ObjectMapper objectMapper = new ObjectMapper();
 
     @InjectMocks ReviewService reviewService;
@@ -91,8 +87,8 @@ class ReviewServiceTest {
         Map<String, Object> result = reviewService.uploadReview("job-001", mf, "reviewer-1");
         assertThat(result.get("success")).isEqualTo(true);
 
-        verify(stateMachine).transition(1L, "REVIEW_PROCESSING");
-        verify(taskQueue).enqueue(eq(1L), eq("STEP"), eq("REVIEW_PROCESSING"), eq("{}"));
+        // ReviewService 直接设置 job.status 并 updateById，不再经过 stateMachine
+        verify(jobMapper).updateById(argThat((BomJobDO j) -> "REVIEW_PROCESSING".equals(j.getStatus())));
     }
 
     @Test
@@ -111,7 +107,7 @@ class ReviewServiceTest {
         Map<String, Object> result = reviewService.uploadReview("job-001", mf, "r1");
         assertThat(result.get("success")).isEqualTo(false);
 
-        verify(stateMachine, never()).transition(anyLong(), anyString());
+        verify(jobMapper, never()).updateById(argThat((BomJobDO j) -> "REVIEW_PROCESSING".equals(j.getStatus())));
     }
 
     @Test

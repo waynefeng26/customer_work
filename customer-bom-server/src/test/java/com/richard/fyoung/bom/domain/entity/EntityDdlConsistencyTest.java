@@ -41,6 +41,7 @@ class EntityDdlConsistencyTest {
         addAlterTableColumns(ddl, "db/migration/V3__match_result_customer_fields.sql");
         addAlterTableColumns(ddl, "db/migration/V5__enhancement_layer.sql");
         addAlterTableColumns(ddl, "db/migration/V7__review_output.sql");
+        addAlterTableColumns(ddl, "db/migration/V8__job_session_id.sql");
         assertEquals(ddl.size(), ENTITIES.size(), "V1 每张表都应有对应 Entity");
 
         for (Class<?> entity : ENTITIES) {

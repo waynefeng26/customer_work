@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { UploadFilled, Download, View, Refresh } from '@element-plus/icons-vue'
+import { useRouter } from 'vue-router'
+import { UploadFilled, Download, View, Refresh, ChatDotRound } from '@element-plus/icons-vue'
 import type { UploadFile } from 'element-plus'
 import {
   listBomJobs,
@@ -19,6 +20,7 @@ import {
   type CreateJobRequest,
 } from '@/api/bom'
 
+const router = useRouter()
 const loading = ref(false)
 const list = ref<BomJob[]>([])
 const total = ref(0)
@@ -81,6 +83,20 @@ async function loadList() {
 function handlePageChange(p: number) {
   page.value = p
   loadList()
+}
+
+/** 跳转到工作台新建 BOM 对话（平台化后任务通过智能体工作台创建） */
+function goToWorkspace() {
+  router.push({ name: 'Workspace' })
+}
+
+/** 跳转到工作台查看任务关联的对话 */
+function viewConversation(row: BomJob) {
+  if (row.sessionId) {
+    router.push({ name: 'Workspace', query: { sessionId: row.sessionId } })
+  } else {
+    ElMessage.info('该任务没有关联的对话（旧任务）')
+  }
 }
 
 function openCreate() {
@@ -300,7 +316,8 @@ onMounted(loadList)
     <div class="page-header">
       <h2>BOM 任务管理</h2>
       <div>
-        <el-button type="primary" @click="openCreate">新建任务</el-button>
+        <el-button type="primary" @click="goToWorkspace">前往工作台</el-button>
+        <el-button @click="openCreate">新建任务（旧）</el-button>
         <el-button :icon="Refresh" @click="loadList" :loading="loading">刷新</el-button>
       </div>
     </div>
@@ -323,6 +340,9 @@ onMounted(loadList)
       </el-table-column>
       <el-table-column label="操作" min-width="260" fixed="right">
         <template #default="{ row }">
+          <el-button
+            v-if="row.sessionId"
+            size="small" :icon="ChatDotRound" @click="viewConversation(row)">对话</el-button>
           <el-button size="small" :icon="View" @click="openDetail(row)">结果</el-button>
           <el-button
             v-if="row.status === 'MAPPING_PENDING'"

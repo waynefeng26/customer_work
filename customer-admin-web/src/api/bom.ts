@@ -8,6 +8,7 @@ export interface BomJob {
   jobUuid: string
   tenantId: string
   ownerId: string
+  sessionId?: string
   customerCode: string
   projectNo: string
   bomType: string
