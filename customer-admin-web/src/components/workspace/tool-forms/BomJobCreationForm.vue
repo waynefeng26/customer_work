@@ -48,7 +48,8 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { reactive, ref, computed } from 'vue'
+import { useAuthStore } from '@/store/auth'
 
 defineProps<{ formData?: Record<string, any> }>()
 defineEmits<{
@@ -56,8 +57,9 @@ defineEmits<{
   cancel: []
 }>()
 
+const auth = useAuthStore()
 const uploadUrl = '/api/bom/files'
-const uploadHeaders = {} // Sa-Token 会自动从 cookie 携带
+const uploadHeaders = computed(() => ({ Authorization: auth.token ?? '' }))
 const uploadedFileName = ref('')
 
 const form = reactive({

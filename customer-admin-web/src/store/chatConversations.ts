@@ -46,6 +46,9 @@ export interface ChatMessage {
   plans?: PlanCard[]
   // 该条消息携带的附件（用户消息才有）；历史消息来自后端，新发送消息由 send() 本地拼装并转移 previewUrl 所有权
   attachments?: MessageAttachmentVM[]
+  /** TOOL_SUSPENDED 表单载荷：MCP 工具返回 __formRequired=true 时后端传过来的原始 JSON，
+   * 前端据此用 resolveToolForm(formType) 渲染对应表单组件（如 BomJobCreationForm）。 */
+  suspendedPayload?: string | null
 }
 
 /** localId 是前端本地生成的临时 key，用于 v-for/移除定位（上传过程中后端 id 还不存在）；

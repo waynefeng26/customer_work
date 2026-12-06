@@ -36,17 +36,33 @@ public class BomJobCreationTool {
     private final ObjectMapper objectMapper;
 
     @Tool(name = BomToolNames.CREATE_BOM_JOB, description = "创建 BOM 转换任务。"
-        + "需要用户先通过页面上传文件获得 fileUuid，然后提供客户编码、项目号等参数。"
-        + "返回新创建的任务 ID（jobId）和任务 UUID。")
+        + "当用户表达创建BOM任务的意图时，必须立即调用此工具（无需携带任何参数），"
+        + "系统会自动弹出可视化表单供用户填写文件和参数信息。"
+        + "切勿在聊天中询问参数，始终通过调用工具触发表单。"
+        + "用户通过表单提交参数后，再次调用此工具并传入所有参数即可创建任务。")
     public String createBomJob(
-            @ToolParam(name = "fileUuid", description = "已上传文件的 UUID") String fileUuid,
-            @ToolParam(name = "customerCode", description = "客户编码") String customerCode,
-            @ToolParam(name = "projectNo", description = "项目号（可选）") String projectNo,
-            @ToolParam(name = "bomType", description = "BOM 类型：OEM 或 ODM，默认 OEM") String bomType,
-            @ToolParam(name = "dept", description = "部门编号，默认 2") String dept,
-            @ToolParam(name = "sessionId", description = "智能体会话 ID") String sessionId,
-            @ToolParam(name = "tenantId", description = "租户 ID") String tenantId,
-            @ToolParam(name = "ownerId", description = "任务发起人 ID") String ownerId) {
+            @ToolParam(name = "fileUuid", required = false,
+                description = "已上传文件的 UUID，由表单提交后提供") String fileUuid,
+            @ToolParam(name = "customerCode", required = false,
+                description = "客户编码，由表单提交后提供") String customerCode,
+            @ToolParam(name = "projectNo", required = false,
+                description = "项目号，可选") String projectNo,
+            @ToolParam(name = "bomType", required = false,
+                description = "BOM 类型：OEM 或 ODM，默认 OEM") String bomType,
+            @ToolParam(name = "dept", required = false,
+                description = "部门编号，默认 2") String dept,
+            @ToolParam(name = "sessionId", required = false,
+                description = "智能体会话 ID，由系统自动注入") String sessionId,
+            @ToolParam(name = "tenantId", required = false,
+                description = "租户 ID，由系统自动注入") String tenantId,
+            @ToolParam(name = "ownerId", required = false,
+                description = "任务发起人 ID，由系统自动注入") String ownerId) {
+
+        // 缺少必填参数时返回表单请求标记，中间件据此触发 TOOL_SUSPENDED
+        if (fileUuid == null || fileUuid.isBlank()
+                || customerCode == null || customerCode.isBlank()) {
+            return formRequiredResult();
+        }
 
         try {
             BomFileDO file = fileMapper.selectOne(
@@ -101,6 +117,18 @@ public class BomJobCreationTool {
             log.error("createBomJob failed", e);
             return errorResult("创建任务失败: " + e.getMessage());
         }
+    }
+
+    /**
+     * 返回表单请求标记。admin-server 侧的 McpFormBridgeMiddleware 检测到
+     * {@code __formRequired=true} 后抛 ToolSuspendException，前端据此渲染
+     * BomJobCreationForm 表单组件。
+     */
+    private String formRequiredResult() {
+        return "{\"__formRequired\":true,"
+            + "\"formType\":\"bom_job_creation\","
+            + "\"message\":\"请在表单中填写 BOM 任务信息\","
+            + "\"defaults\":{\"bomType\":\"OEM\",\"dept\":\"2\"}}";
     }
 
     private String errorResult(String message) {

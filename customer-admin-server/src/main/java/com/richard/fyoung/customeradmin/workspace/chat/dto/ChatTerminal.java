@@ -8,18 +8,36 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  */
 public record ChatTerminal(String turnId, String messageId, ChatMessagePhase phase,
                            String finishReason, boolean historySaved, Boolean artifactsSaved, String error,
-                           @JsonInclude(JsonInclude.Include.NON_NULL) Boolean knowledgeSourcesSaved) {
+                           @JsonInclude(JsonInclude.Include.NON_NULL) Boolean knowledgeSourcesSaved,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) String suspendedPayload) {
 
     /** 未参与来源采集的既有调用保持原协议。 */
     public ChatTerminal(String turnId, String messageId, ChatMessagePhase phase, String finishReason,
                         boolean historySaved, Boolean artifactsSaved, String error) {
-        this(turnId, messageId, phase, finishReason, historySaved, artifactsSaved, error, null);
+        this(turnId, messageId, phase, finishReason, historySaved, artifactsSaved, error, null, null);
+    }
+
+    /** 保留八参构造签名（来源留存但无挂起载荷），避免改动既有调用点。 */
+    public ChatTerminal(String turnId, String messageId, ChatMessagePhase phase, String finishReason,
+                        boolean historySaved, Boolean artifactsSaved, String error,
+                        Boolean knowledgeSourcesSaved) {
+        this(turnId, messageId, phase, finishReason, historySaved, artifactsSaved, error,
+            knowledgeSourcesSaved, null);
     }
 
     /** 来源留存独立于答复和产物的完成状态。 */
     public ChatTerminal withKnowledgeSourcesSaved(boolean saved) {
         return new ChatTerminal(turnId, messageId, phase, finishReason, historySaved,
-            artifactsSaved, error, saved);
+            artifactsSaved, error, saved, suspendedPayload);
+    }
+
+    /**
+     * 附加 TOOL_SUSPENDED 的表单载荷——MCP 工具返回 {@code __formRequired=true} 时，
+     * 中间件将原始 JSON 通过此字段传递给前端，前端据此渲染对应的表单组件。
+     */
+    public ChatTerminal withSuspendedPayload(String payload) {
+        return new ChatTerminal(turnId, messageId, phase, finishReason, historySaved,
+            artifactsSaved, error, knowledgeSourcesSaved, payload);
     }
 
     /** 没有完成依据时如实保留未知，不能根据 EOF 或兜底文本补成成功。 */
@@ -40,6 +58,6 @@ public record ChatTerminal(String turnId, String messageId, ChatMessagePhase pha
             !saved && phase != ChatMessagePhase.FAILED ? ChatMessagePhase.UNKNOWN : phase,
             finishReason, historySaved, saved,
             saved ? error : error == null ? persistenceError : error + " " + persistenceError,
-            knowledgeSourcesSaved);
+            knowledgeSourcesSaved, suspendedPayload);
     }
 }

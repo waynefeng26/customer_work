@@ -22,6 +22,7 @@ import PlanConfirmCard from '@/components/PlanConfirmCard.vue'
 import AttachmentPendingList from '@/components/attachment/AttachmentPendingList.vue'
 import MessageAttachments from '@/components/attachment/MessageAttachments.vue'
 import WorkspaceConversationEmptyState from '@/components/workspace/WorkspaceConversationEmptyState.vue'
+import { resolveToolForm } from '@/components/workspace/tool-forms'
 import { useThemeStore } from '@/store/theme'
 import { useAuthStore } from '@/store/auth'
 import WorkspaceKnowledgeSourcesDrawer from './WorkspaceKnowledgeSourcesDrawer.vue'
@@ -243,6 +244,43 @@ function resumeInterrupted() {
   conv.attachments = attachments
 }
 
+// ==================== TOOL_SUSPENDED 表单处理 ====================
+
+/** 解析挂起载荷中的 formType，返回对应的异步表单组件（无匹配时返回 null → v-if 不渲染）。 */
+function resolveSuspendedForm(suspendedPayload: string) {
+  try {
+    const data = JSON.parse(suspendedPayload)
+    const formType = data?.formType
+    if (typeof formType === 'string') return resolveToolForm(formType)
+  } catch { /* 解析失败 → 不渲染 */ }
+  return null
+}
+
+/** 解析挂起载荷为 formData 对象，传给表单组件做预填。 */
+function parseSuspendedFormData(suspendedPayload: string): Record<string, any> {
+  try {
+    return JSON.parse(suspendedPayload)
+  } catch {
+    return {}
+  }
+}
+
+/** 表单提交：将用户填写的结构化数据拼成消息发送给 Agent，触发工具的第二阶段执行。 */
+function handleToolFormConfirm(msg: ChatMessage, formData: Record<string, any>) {
+  const conv = active.value
+  if (!conv || conv.streaming || conv.pendingMessage) return
+  conv.input = JSON.stringify(formData)
+  send()
+  // 表单已提交，清除挂起状态避免重复渲染
+  msg.suspendedPayload = null
+  msg.phase = 'PROCESS'
+}
+
+/** 表单取消：不发送消息，仅清除挂起表单。 */
+function handleToolFormCancel(msg: ChatMessage) {
+  msg.suspendedPayload = null
+}
+
 /** 用户对某个计划卡片点批准/拒绝：调后端确认接口，成功后翻成终态。逻辑镜像 VibeCodingPanel 的
  * handlePlanDecision（对话与 VibeCoding 的确认接口路径不同，各自面板调各自的 API）。 */
 async function handlePlanDecision(card: PlanCard, approved: boolean) {
@@ -337,6 +375,14 @@ defineExpose({ newSession })
                 v-if="msg.plans && msg.plans.length > 0"
                 :plans="msg.plans"
                 @decision="handlePlanDecision"
+              />
+              <!-- TOOL_SUSPENDED 表单：MCP 工具返回 __formRequired=true 时渲染对应的表单组件 -->
+              <component
+                v-if="msg.phase === 'WAITING' && msg.suspendedPayload"
+                :is="resolveSuspendedForm(msg.suspendedPayload)"
+                :form-data="parseSuspendedFormData(msg.suspendedPayload)"
+                @confirm="(data: Record<string, any>) => handleToolFormConfirm(msg, data)"
+                @cancel="handleToolFormCancel(msg)"
               />
               <div v-if="auth.hasPermission('workspace')" class="message-knowledge-sources">
                 <button

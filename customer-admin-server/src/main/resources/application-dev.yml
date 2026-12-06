@@ -78,7 +78,7 @@ mybatis-plus:
 
 logging:
   level:
-    com.richard.fyoung.customeradmin: DEBUG
+    com.richard.fyoung.customeradmin: INFO
     # 排查 ReAct 循环/工具调用行为时打开：智能体决定调用工具后框架内部具体卡在哪一步
     # （工具查找、参数校验、执行、结果回填）只能靠框架自身日志定位，业务代码这层只是透传事件。
-    io.agentscope: DEBUG
+    io.agentscope: INFO

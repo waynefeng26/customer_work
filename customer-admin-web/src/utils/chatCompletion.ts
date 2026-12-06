@@ -13,6 +13,8 @@ interface CompletionMessage {
   finishReason?: string | null
   failed?: boolean
   error?: string
+  /** TOOL_SUSPENDED 表单载荷：MCP 工具返回 __formRequired=true 时的原始 JSON，前端据此渲染表单。 */
+  suspendedPayload?: string | null
 }
 
 interface CompletionConversation {
@@ -56,6 +58,8 @@ export function createChatCompletion(message: CompletionMessage, conversation: C
         message.knowledgeSourcesSaved =
           typeof payload.knowledgeSourcesSaved === 'boolean' ? payload.knowledgeSourcesSaved : null
         message.finishReason = typeof payload.finishReason === 'string' ? payload.finishReason : null
+        message.suspendedPayload =
+          typeof payload.suspendedPayload === 'string' ? payload.suspendedPayload : null
         message.failed = message.phase === 'FAILED'
         message.error = typeof payload.error === 'string' ? payload.error : undefined
         if (message.phase === 'UNKNOWN') message.error ??= UNKNOWN_COMPLETION

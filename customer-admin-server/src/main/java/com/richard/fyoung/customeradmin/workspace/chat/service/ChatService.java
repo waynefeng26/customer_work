@@ -6,12 +6,14 @@ import com.richard.fyoung.customeradmin.contentguard.config.ContentGuardProperti
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.richard.fyoung.customerwork.capability.typesafe.JevDecisionEvent;
 import com.richard.fyoung.customeradmin.workspace.chat.dto.ChatNodeKind;
+import com.richard.fyoung.customeradmin.workspace.chat.dto.ChatMessagePhase;
 import com.richard.fyoung.customeradmin.workspace.chat.dto.ChatStreamChunk;
 import com.richard.fyoung.customeradmin.workspace.chat.dto.ChatTerminal;
 import com.richard.fyoung.customeradmin.workspace.memory.AgentMemoryScope;
 import com.richard.fyoung.customeradmin.workspace.memory.AgentMemorySyncService;
 import com.richard.fyoung.customeradmin.workspace.runtime.AdminAgentInstanceFactory;
 import com.richard.fyoung.customeradmin.workspace.runtime.AgentInstanceCache;
+import com.richard.fyoung.customeradmin.workspace.runtime.FormBridgeToolkit;
 import com.richard.fyoung.customeradmin.workspace.runtime.ToolSourceInfo;
 import com.richard.fyoung.customeradmin.workspace.runtime.mode.ExecutionMode;
 import com.richard.fyoung.customeradmin.workspace.runtime.mode.ExecutionModeRegistry;
@@ -445,11 +447,23 @@ public class ChatService {
                 failure.set(ChatTerminal.failed(userMsg.getId(), "WORKSPACE_CHAT_FINALIZE_ERROR", FALLBACK_REPLY));
                 return Flux.empty();
             })
-            .concatWith(reactor.core.publisher.Mono.fromCallable(() -> ChatStreamChunk.terminal(
-                failure.get() != null ? failure.get()
+            .concatWith(reactor.core.publisher.Mono.fromCallable(() -> {
+                ChatTerminal terminal = failure.get() != null ? failure.get()
                     : completionVerifier == null ? ChatTerminal.unknown(userMsg.getId())
-                    : completionVerifier.verify(ctx, userMsg.getId(), rootResult.get())))
-                .subscribeOn(Schedulers.boundedElastic()));
+                    : completionVerifier.verify(ctx, userMsg.getId(), rootResult.get());
+                // TOOL_SUSPENDED: FormBridgeToolkit 把表单载荷写入 RuntimeContext，
+                // 在此取出附加到终端信号，前端据此渲染对应表单组件（如 BomJobCreationForm）。
+                // RuntimeContext 是权威来源：verifier 可能因 AgentState 结构差异返回 UNKNOWN，
+                // 但 toolkit 已确认触发了 TOOL_SUSPENDED，此时强制覆盖 phase 为 WAITING。
+                String suspendedPayload = ctx.get(FormBridgeToolkit.CTX_SUSPENDED_PAYLOAD);
+                if (suspendedPayload != null) {
+                    terminal = new ChatTerminal(terminal.turnId(), terminal.messageId(),
+                        ChatMessagePhase.WAITING, "TOOL_SUSPENDED",
+                        terminal.historySaved(), terminal.artifactsSaved(), terminal.error(),
+                        terminal.knowledgeSourcesSaved(), suspendedPayload);
+                }
+                return ChatStreamChunk.terminal(terminal);
+            }).subscribeOn(Schedulers.boundedElastic()));
         return withSessionLock(tenantId + ":" + agentCode + ":" + safeSession, completed);
     }
 
@@ -784,5 +798,8 @@ public class ChatService {
             StringBuilder buffer = toolCallId == null ? null : toolResults.remove(toolCallId);
             return buffer == null ? "" : buffer.toString();
         }
+
+        // drainSuspendedPayload 已移除：载荷改由 FormBridgeToolkit 写入 RuntimeContext，
+        // ChatService 在构建终端信号时直接从 ctx.get(CTX_SUSPENDED_PAYLOAD) 读取。
     }
 }

@@ -865,7 +865,7 @@ public class AdminAgentInstanceFactory {
      * 注册前后 {@link Toolkit#getToolNames()} 的差集在装配时记下来，供对话流式展示按来源分类。
      */
     private Toolkit buildToolkit(Long agentId, String runtimeScope, Set<String> mcpToolNames) {
-        Toolkit toolkit = new ManagedToolkit();
+        Toolkit toolkit = new FormBridgeToolkit();
         List<Long> mcpIds = agentMcpMapper.selectList(new LambdaQueryWrapper<AiAgentMcp>().eq(AiAgentMcp::getAgentId, agentId))
             .stream().map(AiAgentMcp::getMcpId).collect(Collectors.toList());
         if (mcpIds.isEmpty()) {

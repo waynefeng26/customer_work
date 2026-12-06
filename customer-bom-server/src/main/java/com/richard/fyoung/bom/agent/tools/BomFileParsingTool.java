@@ -131,9 +131,16 @@ public class BomFileParsingTool {
             result.put("needsUserReview", !autoConfirm);
             result.put("nextAction", autoConfirm
                 ? "列映射已自动确认，立即调用 run_deterministic_match 继续步骤 2，不要等待用户"
-                : "暂停：告知用户列映射已推断完成，请在页面确认后继续");
+                : "系统将弹出列映射编辑器，等待用户确认映射后继续");
 
             result.put("currentStatus", nextStatus);
+
+            // autoConfirm=false 时标记需要表单，中间件据此触发 TOOL_SUSPENDED 弹出列映射编辑器
+            if (!autoConfirm) {
+                result.put("__formRequired", true);
+                result.put("formType", "bom_mapping_confirmation");
+                result.put("jobUuid", job.getJobUuid());
+            }
 
             log.info("job {} parsed: sheet={}, mapping source={}, confidence={}, autoConfirm={}",
                 job.getJobUuid(), job.getSheetName(), mappingResult.getSource(),
