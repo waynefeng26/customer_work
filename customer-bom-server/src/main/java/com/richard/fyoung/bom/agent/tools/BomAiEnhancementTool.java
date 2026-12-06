@@ -58,6 +58,11 @@ public class BomAiEnhancementTool {
             return errorResult("任务不存在: " + jobId);
         }
 
+        String preconditionError = ToolPreconditions.check(BomToolNames.RUN_AI_ENHANCEMENT, job);
+        if (preconditionError != null) {
+            return errorResult(preconditionError);
+        }
+
         try {
             // 检查是否有未匹配行
             long unmatchedCount = resultMapper.selectCount(

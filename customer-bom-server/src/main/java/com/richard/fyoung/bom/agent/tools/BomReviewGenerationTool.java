@@ -48,6 +48,11 @@ public class BomReviewGenerationTool {
             return errorResult("任务不存在: " + jobId);
         }
 
+        String preconditionError = ToolPreconditions.check(BomToolNames.GENERATE_REVIEW_WORKBOOK, job);
+        if (preconditionError != null) {
+            return errorResult(preconditionError);
+        }
+
         try {
             // 统计结果行（ReviewWorkbookExporter 内部自行查询数据）
             long rowCount = resultMapper.selectCount(

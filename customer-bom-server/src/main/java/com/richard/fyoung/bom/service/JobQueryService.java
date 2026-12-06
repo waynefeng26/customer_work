@@ -10,7 +10,6 @@ import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.domain.entity.BomMatchResultDO;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.bom.mapper.BomMatchResultMapper;
-import com.richard.fyoung.bom.agent.BomAgentJobExecutor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -18,7 +17,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Map;
-import java.util.Set;
 
 @Slf4j
 @Service
@@ -27,7 +25,6 @@ public class JobQueryService {
 
     private final BomJobMapper jobMapper;
     private final BomMatchResultMapper resultMapper;
-    private final BomAgentJobExecutor agentJobExecutor;
     private final ObjectMapper objectMapper;
 
     public Page<JobDetailResponse> listJobs(int page, int pageSize) {
@@ -75,38 +72,22 @@ public class JobQueryService {
     }
 
     /**
-     * Agent 执行中的中间态。任务停在这些状态且当前没有 Agent 在跑（进程重启、旧版本遗留的卡死任务等），
-     * 说明它已无人推进，允许与 FAILED 一样重试。
-     */
-    private static final Set<String> TRANSIENT_STATUSES = Set.of(
-        "CREATED", "PARSING", "MAPPING", "MATCHING_DET",
-        "MATCHING_PARAM", "ADJUDICATING", "ASSEMBLING");
-
-    /**
-     * 重试任务：Agent 模式下直接重新启动 Agent 执行。
+     * 重试任务：重置状态为 CREATED。
      *
-     * <p>允许重试的任务：FAILED，或停在中间态但没有 Agent 在执行的"卡死"任务。
-     * 不加 {@code @Transactional}：只有一条原子 UPDATE，且须保证 Agent 线程读到已提交的状态。</p>
+     * <p>平台化后 Agent 在 admin-server 侧运行，重试只需将状态重置，
+     * 用户在工作台发起新的对话即可。</p>
      */
     public void retryJob(String jobUuid) {
         BomJobDO job = findJob(jobUuid);
-        boolean failed = "FAILED".equals(job.getStatus());
-        boolean stuck = TRANSIENT_STATUSES.contains(job.getStatus())
-            && !agentJobExecutor.isRunning(job.getId());
-        if (!failed && !stuck) {
-            throw new IllegalStateException(TRANSIENT_STATUSES.contains(job.getStatus())
-                ? "任务正在执行中，请稍后再试"
-                : "只有失败或卡死的任务可以重试，当前状态: " + job.getStatus());
+        if (!"FAILED".equals(job.getStatus())) {
+            throw new IllegalStateException("只有失败的任务可以重试，当前状态: " + job.getStatus());
         }
-        // 重置状态，Agent 根据当前状态自行判断从哪步开始。
-        // 用条件更新：updateById 会忽略 null，无法清空 errorMessage
         jobMapper.update(null, new LambdaUpdateWrapper<BomJobDO>()
             .eq(BomJobDO::getId, job.getId())
             .set(BomJobDO::getStatus, "CREATED")
             .set(BomJobDO::getErrorMessage, null)
             .set(BomJobDO::getUpdatedAt, LocalDateTime.now()));
-        agentJobExecutor.executeAsync(job.getId(), job.getTenantId());
-        log.info("job {} retry: agent re-started", jobUuid);
+        log.info("job {} retry: status reset to CREATED", jobUuid);
     }
 
     private JobDetailResponse toResponse(BomJobDO job) {

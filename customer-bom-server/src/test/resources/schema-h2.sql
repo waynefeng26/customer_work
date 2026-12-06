@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS bom_job (
   tenant_id        VARCHAR(64) NOT NULL,
   owner_id         VARCHAR(64) NOT NULL,
   owner_dept       VARCHAR(64) DEFAULT NULL,
+  session_id       VARCHAR(64) DEFAULT NULL,
   customer_code    VARCHAR(64) NOT NULL,
   project_no       VARCHAR(64) DEFAULT NULL,
   bom_type         VARCHAR(8)  NOT NULL DEFAULT 'OEM',

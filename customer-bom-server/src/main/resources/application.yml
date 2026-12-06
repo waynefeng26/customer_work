@@ -48,6 +48,10 @@ mybatis-plus:
 
 # BOM Agent 自定义配置
 bom:
+  # MCP Server：暴露 BOM 工具给智能体平台
+  mcp:
+    enabled: true
+    endpoint: /bom/mcp
   # 权限数据源：BOM 的 @SaCheckPermission 通过 admin 的 /api/auth/permissions 取当前用户权限码
   auth:
     admin-url: ${BOM_AUTH_ADMIN_URL:http://127.0.0.1:8082}
@@ -72,22 +76,12 @@ bom:
   per-job-llm-limit: 3
   step-timeout-minutes: 10
   llm-batch-timeout-minutes: 3
-  # ===== Agent 编排配置（Harness 重构新增） =====
-  # 是否启用 Agent 驱动编排（false 时回退到原 pipeline 编排，BomWorkerScheduler 恢复轮询）
-  agent-enabled: ${BOM_AGENT_ENABLED:true}
-  # Agent 最大推理迭代轮次
-  agent-max-iterations: ${BOM_AGENT_MAX_ITERATIONS:20}
-  # FlowGuard 中间件推理步数预算上限（超限熔断）
-  agent-max-steps: ${BOM_AGENT_MAX_STEPS:15}
-  # Agent 异步线程池
-  agent-pool-core-size: ${BOM_AGENT_POOL_CORE:3}
-  agent-pool-max-size: ${BOM_AGENT_POOL_MAX:10}
-  agent-pool-queue-capacity: ${BOM_AGENT_POOL_QUEUE:50}
   # MinIO 文件对外 URL 前缀（匹配服务通过此 URL 下载 Agent 转换后的标准 Excel）
   # 注意：这里必须是 MinIO 的 S3 API 端口（共享 minio-server 为 9000），9001 是 Web 控制台，不能用于对象读写
   minio-public-url: ${BOM_MINIO_PUBLIC_URL:http://127.0.0.1:9000/bom-files}
   minio-bucket: ${BOM_MINIO_BUCKET:bom-files}
-  # LLM 模型配置
+  # 工具内部 LLM 配置（列映射推断、参数匹配等）
+  # 注意：这是工具内部调用的 LLM，非 Agent 编排 LLM（已移至 admin-server 智能体管理页面配置）
   llm:
     provider: ${BOM_LLM_PROVIDER:openai}
     name: ${BOM_LLM_MODEL:gpt-4o}

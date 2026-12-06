@@ -78,6 +78,11 @@ public class BomMatchPipelineTool {
             return errorResult("任务不存在: " + jobId);
         }
 
+        String preconditionError = ToolPreconditions.check(BomToolNames.RUN_DETERMINISTIC_MATCH, job);
+        if (preconditionError != null) {
+            return errorResult(preconditionError);
+        }
+
         try {
             // ========== 阶段 A：格式转换 + 触发匹配服务 ==========
             job.setStatus("MATCHING_DET");

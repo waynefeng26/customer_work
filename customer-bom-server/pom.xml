@@ -82,6 +82,14 @@
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-registry-prometheus</artifactId>
         </dependency>
+        <!-- MCP Server：Streamable-HTTP 传输，暴露 BOM 工具给智能体平台。
+             版本必须与 agentscope 传递的 io.modelcontextprotocol.sdk:mcp 一致（当前 0.17.2），
+             见 customer-admin-server/pom.xml 同款声明。 -->
+        <dependency>
+            <groupId>io.modelcontextprotocol.sdk</groupId>
+            <artifactId>mcp-spring-webmvc</artifactId>
+            <version>0.17.2</version>
+        </dependency>
         <!-- Lombok -->
         <dependency>
             <groupId>org.projectlombok</groupId>

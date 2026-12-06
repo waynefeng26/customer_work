@@ -28,6 +28,9 @@ public class BomJobDO {
     /** 任务发起人所属部门 */
     private String ownerDept;
 
+    /** 智能体工作台会话 ID（从 MCP 对话上下文传入） */
+    private String sessionId;
+
     /** 客户编码 */
     private String customerCode;
 

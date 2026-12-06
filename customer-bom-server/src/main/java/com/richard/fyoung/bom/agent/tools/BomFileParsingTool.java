@@ -59,6 +59,11 @@ public class BomFileParsingTool {
             return errorResult("任务不存在: " + jobId);
         }
 
+        String preconditionError = ToolPreconditions.check(BomToolNames.PARSE_BOM_FILE, job);
+        if (preconditionError != null) {
+            return errorResult(preconditionError);
+        }
+
         try {
             BomFileDO file = fileMapper.selectById(job.getSourceFileId());
             if (file == null) {

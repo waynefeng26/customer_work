@@ -4,7 +4,6 @@ import cn.dev33.satoken.stp.StpUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.richard.fyoung.bom.agent.BomAgentJobExecutor;
 import com.richard.fyoung.bom.config.BomProperties;
 import com.richard.fyoung.bom.domain.dto.CreateJobRequest;
 import com.richard.fyoung.bom.domain.entity.BomFileDO;
@@ -32,7 +31,6 @@ public class BomJobService {
 
     private final BomFileMapper fileMapper;
     private final BomJobMapper jobMapper;
-    private final BomAgentJobExecutor agentJobExecutor;
     private final BomProperties properties;
     private final ObjectMapper objectMapper;
     private final AttachmentFileStorage fileStorage;
@@ -97,34 +95,12 @@ public class BomJobService {
         job.setUpdatedAt(LocalDateTime.now());
         jobMapper.insert(job);
 
-        // Agent 驱动：异步启动 BOM 转换 Agent（替代原 TaskQueue + WorkerScheduler）
-        // Agent 按 SOP 自主编排工具调用，从步骤 1（解析文件）开始
-        String tenantId = getTenantId();
-        agentJobExecutor.executeAsync(job.getId(), tenantId);
+        // 平台化后 Agent 在 admin-server 侧运行，通过 MCP 工具调用 create_bom_job 创建任务。
+        // bom-server 只负责数据持久化，不再自行启动 Agent。
 
         log.info("job created: uuid={}, customer={}, file={}",
             jobUuid, request.getCustomerCode(), fileUuid);
         return jobUuid;
-    }
-
-    /**
-     * 用户确认列映射后，继续执行 BOM 转换。
-     *
-     * <p>重构前：由 MappingService 更新 job 状态为 MATCHING_DET，
-     * 然后投递 MATCHING_DET Task 到队列。</p>
-     *
-     * <p>重构后：直接恢复 Agent 执行，Agent 按 SOP 从步骤 2 继续。</p>
-     */
-    public void confirmMappingAndResume(Long jobId) {
-        BomJobDO job = jobMapper.selectOne(
-            new LambdaQueryWrapper<BomJobDO>()
-                .eq(BomJobDO::getId, jobId));
-        if (job == null) throw new IllegalArgumentException("任务不存在: " + jobId);
-        if (!"MAPPING_PENDING".equals(job.getStatus())) {
-            throw new IllegalStateException("任务状态不允许确认映射: " + job.getStatus());
-        }
-        String tenantId = getTenantId();
-        agentJobExecutor.resumeAfterMappingConfirm(jobId, tenantId);
     }
 
     private String getTenantId() {

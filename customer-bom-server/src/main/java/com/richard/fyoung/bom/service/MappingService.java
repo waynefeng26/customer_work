@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.richard.fyoung.bom.agent.BomAgentJobExecutor;
 import com.richard.fyoung.bom.convert.ExcelParseResult;
 import com.richard.fyoung.bom.convert.StandardTemplateFields;
 import com.richard.fyoung.bom.domain.dto.ConfirmMappingRequest;
@@ -17,8 +16,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -34,7 +31,6 @@ public class MappingService {
 
     private final BomJobMapper jobMapper;
     private final BomColumnProfileMapper profileMapper;
-    private final BomAgentJobExecutor agentJobExecutor;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
     /**
@@ -62,18 +58,14 @@ public class MappingService {
     }
 
     /**
-     * 确认列映射，恢复 Agent 继续执行。
+     * 确认列映射。
      *
-     * <p>重构后流程（Agent 驱动）：</p>
+     * <p>平台化后流程：</p>
      * <ol>
      *   <li>更新 job 的列映射到数据库</li>
      *   <li>可选保存为客户模板</li>
-     *   <li>恢复 Agent 执行 — Agent 按 SOP 从步骤 2（确定性匹配）开始，
-     *       内部由 {@code BomMatchPipelineTool} 完成格式转换 + 匹配服务调用 + 结果拉取</li>
+     *   <li>将状态置为 MAPPING（映射已确认），Agent 侧通过 TOOL_SUSPENDED 恢复</li>
      * </ol>
-     *
-     * <p>重构前的格式转换 / MinIO 上传 / 匹配服务调用 / extJobId 写入 / 状态机推进 / 任务入队
-     * 全部下沉到 {@code BomMatchPipelineTool} 内，本方法只做数据持久化和 Agent 恢复。</p>
      */
     @Transactional
     public void confirmMapping(String jobUuid, ConfirmMappingRequest request) throws Exception {
@@ -86,6 +78,7 @@ public class MappingService {
         job.setHeaderRow(request.getHeaderRow());
         job.setDataStartRow(request.getDataStartRow());
         job.setColumnMapping(objectMapper.writeValueAsString(request.getMappings()));
+        job.setStatus("MAPPING");
         job.setUpdatedAt(LocalDateTime.now());
         jobMapper.updateById(job);
 
@@ -94,22 +87,7 @@ public class MappingService {
             saveProfile(job, request);
         }
 
-        // 3. 恢复 Agent 执行（异步，不阻塞 API 请求）
-        String tenantId = resolveTenantId();
-        // 事务提交后再恢复，避免 Agent 线程读到未提交的旧映射
-        Long jobId = job.getId();
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    agentJobExecutor.resumeAfterMappingConfirm(jobId, tenantId);
-                }
-            });
-        } else {
-            agentJobExecutor.resumeAfterMappingConfirm(jobId, tenantId);
-        }
-
-        log.info("job {} mapping confirmed, agent resumed from MAPPING_PENDING", jobUuid);
+        log.info("job {} mapping confirmed, status -> MAPPING", jobUuid);
     }
 
     /**
@@ -211,15 +189,6 @@ public class MappingService {
             }
         }
         return null;
-    }
-
-    private String resolveTenantId() {
-        try {
-            Object tenantId = StpUtil.getExtra("tenantId");
-            return tenantId != null ? tenantId.toString() : "default";
-        } catch (Exception e) {
-            return "default";
-        }
     }
 
     private BomJobDO findJob(String jobUuid) {
