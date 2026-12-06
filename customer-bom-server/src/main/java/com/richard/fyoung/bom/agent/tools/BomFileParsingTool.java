@@ -93,11 +93,17 @@ public class BomFileParsingTool {
                     job.setProfileId(mappingResult.getProfileId());
                 }
             }
-            job.setStatus("MAPPING_PENDING");
+            // 映射元信息 + sheet/表头候选落库：供 GET /mapping 展示与用户确认
+            job.setProgress(buildProgressJson(parseResult, mappingResult));
+
+            boolean autoConfirm = canAutoConfirm(job, mappingResult)
+                && job.getColumnMapping() != null;
+            // 可自动确认时不进入 MAPPING_PENDING（该状态意味着"等待用户操作"），
+            // 直接置为 MAPPING（映射已就绪），由 run_deterministic_match 接着推进
+            String nextStatus = autoConfirm ? "MAPPING" : "MAPPING_PENDING";
+            job.setStatus(nextStatus);
             job.setUpdatedAt(LocalDateTime.now());
             jobMapper.updateById(job);
-
-            boolean autoConfirm = canAutoConfirm(job, mappingResult);
 
             // 构建结构化结果——主 Agent 据此做分叉决策
             Map<String, Object> result = new LinkedHashMap<>();
@@ -115,12 +121,14 @@ public class BomFileParsingTool {
             if (mappingResult.getUnmappedColumns() != null
                     && !mappingResult.getUnmappedColumns().isEmpty()) {
                 result.put("unmappedColumns", mappingResult.getUnmappedColumns());
-                result.put("needsUserReview", true);
-            } else {
-                result.put("needsUserReview", !autoConfirm);
             }
+            // 可自动确认（含标准模板精确匹配的多余列）即无需用户复核
+            result.put("needsUserReview", !autoConfirm);
+            result.put("nextAction", autoConfirm
+                ? "列映射已自动确认，立即调用 run_deterministic_match 继续步骤 2，不要等待用户"
+                : "暂停：告知用户列映射已推断完成，请在页面确认后继续");
 
-            result.put("currentStatus", "MAPPING_PENDING");
+            result.put("currentStatus", nextStatus);
 
             log.info("job {} parsed: sheet={}, mapping source={}, confidence={}, autoConfirm={}",
                 job.getJobUuid(), job.getSheetName(), mappingResult.getSource(),
@@ -134,12 +142,42 @@ public class BomFileParsingTool {
         }
     }
 
+    private String buildProgressJson(ExcelParseResult parseResult, ColumnMappingResult mappingResult)
+            throws Exception {
+        Map<String, Object> progress = new LinkedHashMap<>();
+        progress.put("step", "MAPPING");
+        progress.put("sheets", parseResult.getSheets());
+        progress.put("headerCandidates", parseResult.getHeaderCandidates());
+        Map<String, Object> colMeta = new LinkedHashMap<>();
+        colMeta.put("source", mappingResult.getSource().name());
+        colMeta.put("confidence", mappingResult.getConfidence());
+        if (mappingResult.getHeaderSignature() != null) {
+            colMeta.put("headerSignature", mappingResult.getHeaderSignature());
+        }
+        if (mappingResult.getProfileId() != null) {
+            colMeta.put("profileId", mappingResult.getProfileId());
+        }
+        if (mappingResult.getUnmappedColumns() != null
+                && !mappingResult.getUnmappedColumns().isEmpty()) {
+            colMeta.put("unmappedColumns", mappingResult.getUnmappedColumns());
+        }
+        progress.put("columnMapping", colMeta);
+        return objectMapper.writeValueAsString(progress);
+    }
+
     /**
-     * 是否可自动确认列映射（与原 MappingStepHandler 判定一致）：
-     * 来源为历史模板（PROFILE）或 AI，置信度 >= 0.9，且该客户存在 autoConfirm=true 的模板。
+     * 是否可自动确认列映射：
+     * <ul>
+     *   <li>标准模板精确匹配（STANDARD_TEMPLATE）：确定性映射，置信度 >= 0.9 即自动确认</li>
+     *   <li>历史模板（PROFILE）或 AI：置信度 >= 0.9，且该客户存在 autoConfirm=true 的模板
+     *       （与原 MappingStepHandler 判定一致）</li>
+     * </ul>
      */
     private boolean canAutoConfirm(BomJobDO job, ColumnMappingResult mappingResult) {
         ColumnMappingResult.MappingSource source = mappingResult.getSource();
+        if (source == ColumnMappingResult.MappingSource.STANDARD_TEMPLATE) {
+            return mappingResult.getConfidence() >= AUTO_CONFIRM_THRESHOLD;
+        }
         if (source != ColumnMappingResult.MappingSource.PROFILE
                 && source != ColumnMappingResult.MappingSource.AI) {
             return false;

@@ -45,12 +45,11 @@ public final class BomSopPrompt {
         - 工具内部完成：读取 Excel → 解析 sheet/表头 → 推断列映射（模板匹配或 AI）
         - 返回：解析结果（sheet 列表、表头候选、推断的列映射、映射置信度、映射来源）
 
-        **分叉判断**：
-        - 如果 `mappingSource` 为 `STANDARD_TEMPLATE`（标准模板精确匹配），
-          且 `autoConfirm` 为 true → 自动确认，直接进入步骤 2
-        - 如果 `mappingSource` 为 `PROFILE`（客户历史模板完全匹配），
-          且 `autoConfirm` 为 true → 自动确认，直接进入步骤 2
-        - 其他情况 → 返回映射结果给用户，**暂停等待用户确认**。
+        **分叉判断**（仅看工具返回的 `autoConfirm` 字段，由工具内部按规则判定）：
+        - `autoConfirm` 为 true（标准模板精确匹配 `STANDARD_TEMPLATE`，或客户历史模板
+          `PROFILE` 且已开启自动确认）→ 自动确认，**立即调用 `run_deterministic_match`
+          进入步骤 2，不要询问或等待用户**
+        - `autoConfirm` 为 false → 返回映射结果给用户，**暂停等待用户确认**。
           告诉用户："列映射已推断完成，请确认后继续。"
 
         ### 步骤 2：执行确定性匹配

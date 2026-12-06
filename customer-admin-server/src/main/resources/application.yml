@@ -29,7 +29,7 @@ spring:
       - cn.dev33.satoken.dao.SaTokenDaoRedisJackson
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: ${ADMIN_MYSQL_URL:jdbc:mysql://localhost:3306/customer_admin?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true}
+    url: ${ADMIN_MYSQL_URL:jdbc:mysql://127.0.0.1:3306/customer_admin?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true}
     username: ${ADMIN_MYSQL_USERNAME:root}
     password: ${ADMIN_MYSQL_PASSWORD:root}
     hikari:

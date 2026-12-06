@@ -5,6 +5,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.richard.fyoung.bom.agent.BomAgentJobExecutor;
+import com.richard.fyoung.bom.convert.ExcelParseResult;
+import com.richard.fyoung.bom.convert.StandardTemplateFields;
 import com.richard.fyoung.bom.domain.dto.ConfirmMappingRequest;
 import com.richard.fyoung.bom.domain.entity.BomColumnProfileDO;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
@@ -15,13 +17,15 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.LocalDateTime;
-import java.util.HexFormat;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 @Slf4j
 @Service
@@ -40,6 +44,11 @@ public class MappingService {
         BomJobDO job = findJob(jobUuid);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("status", job.getStatus());
+        result.put("sheetName", job.getSheetName());
+        result.put("headerRow", job.getHeaderRow());
+        result.put("dataStartRow", job.getDataStartRow());
+        // 标准模板字段（有序），页面据此渲染"标准字段 → 客户列"映射表
+        result.put("standardFields", StandardTemplateFields.ORDERED_LABELS);
         result.put("columnMapping", job.getColumnMapping() != null
             ? objectMapper.readValue(job.getColumnMapping(), new TypeReference<Map<String, String>>() {})
             : null);
@@ -87,20 +96,57 @@ public class MappingService {
 
         // 3. 恢复 Agent 执行（异步，不阻塞 API 请求）
         String tenantId = resolveTenantId();
-        agentJobExecutor.resumeAfterMappingConfirm(job.getId(), tenantId);
+        // 事务提交后再恢复，避免 Agent 线程读到未提交的旧映射
+        Long jobId = job.getId();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    agentJobExecutor.resumeAfterMappingConfirm(jobId, tenantId);
+                }
+            });
+        } else {
+            agentJobExecutor.resumeAfterMappingConfirm(jobId, tenantId);
+        }
 
         log.info("job {} mapping confirmed, agent resumed from MAPPING_PENDING", jobUuid);
     }
 
+    /**
+     * 保存/更新客户列映射模板（按 customer_code + header_signature 幂等 upsert）。
+     *
+     * <p>签名必须与 {@code ExcelConvertServiceImpl.inferColumnMapping} 路径 B 的查询口径一致：
+     * 即"客户 Excel 表头行"的签名，而不是映射结果里标准字段名的签名。</p>
+     */
     private void saveProfile(BomJobDO job, ConfirmMappingRequest request) throws JsonProcessingException {
-        String headerSig = sha1(objectMapper.writeValueAsString(request.getMappings().keySet()));
+        String headerSig = resolveHeaderSignature(job, request);
+        String mappingJson = objectMapper.writeValueAsString(request.getMappings());
+
+        BomColumnProfileDO existing = profileMapper.selectOne(
+            new LambdaQueryWrapper<BomColumnProfileDO>()
+                .eq(BomColumnProfileDO::getCustomerCode, job.getCustomerCode())
+                .eq(BomColumnProfileDO::getHeaderSignature, headerSig)
+                .last("LIMIT 1"));
+
+        if (existing != null) {
+            existing.setMapping(mappingJson);
+            existing.setAutoConfirm(request.isAutoConfirmNextTime());
+            existing.setHeaderRowOffset(request.getHeaderRow());
+            existing.setUpdatedAt(LocalDateTime.now());
+            profileMapper.updateById(existing);
+            job.setProfileId(existing.getId());
+            jobMapper.updateById(job);
+            log.info("updated column profile {} for customer {}", existing.getId(), job.getCustomerCode());
+            return;
+        }
 
         BomColumnProfileDO profile = new BomColumnProfileDO();
         profile.setTenantId(job.getTenantId());
         profile.setCustomerCode(job.getCustomerCode());
         profile.setProfileName(job.getCustomerCode() + "-auto");
         profile.setHeaderSignature(headerSig);
-        profile.setMapping(objectMapper.writeValueAsString(request.getMappings()));
+        profile.setHeaderRowOffset(request.getHeaderRow());
+        profile.setMapping(mappingJson);
         profile.setAutoConfirm(request.isAutoConfirmNextTime());
         profile.setSource("AGENT");
         profile.setCreatedBy(StpUtil.getLoginIdAsString());
@@ -108,7 +154,63 @@ public class MappingService {
         profile.setUpdatedAt(LocalDateTime.now());
 
         profileMapper.insert(profile);
-        log.info("saved column profile for customer {}", job.getCustomerCode());
+        job.setProfileId(profile.getId());
+        jobMapper.updateById(job);
+        log.info("saved column profile {} for customer {}", profile.getId(), job.getCustomerCode());
+    }
+
+    /**
+     * 计算客户表头签名：优先取用户确认的表头行对应的候选表头；
+     * 取不到（旧任务 progress 为空）时退化为解析阶段记录的签名，最后才用映射到的客户列名。
+     */
+    private String resolveHeaderSignature(BomJobDO job, ConfirmMappingRequest request) {
+        try {
+            if (job.getProgress() != null && !job.getProgress().isBlank()) {
+                Map<String, Object> progress = objectMapper.readValue(
+                    job.getProgress(), new TypeReference<Map<String, Object>>() {});
+
+                Object rawCandidates = progress.get("headerCandidates");
+                if (rawCandidates != null) {
+                    List<ExcelParseResult.HeaderCandidate> candidates = objectMapper.convertValue(
+                        rawCandidates, new TypeReference<List<ExcelParseResult.HeaderCandidate>>() {});
+                    List<ExcelParseResult.HeaderCandidate> sameRow = candidates.stream()
+                        .filter(c -> c.getHeaderRow() == request.getHeaderRow()
+                            && c.getColumns() != null && !c.getColumns().isEmpty())
+                        .toList();
+                    if (!sameRow.isEmpty()) {
+                        // 多个 sheet 同一表头行时，优先取当前 sheet
+                        Integer sheetIdx = resolveSheetIndex(progress, job.getSheetName());
+                        ExcelParseResult.HeaderCandidate picked = sameRow.stream()
+                            .filter(c -> sheetIdx != null && c.getSheetIndex() == sheetIdx)
+                            .findFirst().orElse(sameRow.get(0));
+                        return StandardTemplateFields.computeSignature(picked.getColumns());
+                    }
+                }
+
+                Object colInfo = progress.get("columnMapping");
+                if (colInfo instanceof Map<?, ?> m && m.get("headerSignature") instanceof String s
+                        && !s.isBlank() && Objects.equals(request.getHeaderRow(), job.getHeaderRow())) {
+                    return s;
+                }
+            }
+        } catch (Exception e) {
+            log.warn("resolve header signature from progress failed, job={}", job.getJobUuid(), e);
+        }
+        return StandardTemplateFields.computeSignature(new ArrayList<>(request.getMappings().values()));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Integer resolveSheetIndex(Map<String, Object> progress, String sheetName) {
+        if (sheetName == null || !(progress.get("sheets") instanceof List<?> sheets)) {
+            return null;
+        }
+        for (Object o : sheets) {
+            if (o instanceof Map<?, ?> m && sheetName.equals(m.get("name"))
+                    && m.get("index") instanceof Number n) {
+                return n.intValue();
+            }
+        }
+        return null;
     }
 
     private String resolveTenantId() {
@@ -126,15 +228,5 @@ public class MappingService {
                 .eq(BomJobDO::getJobUuid, jobUuid));
         if (job == null) throw new IllegalArgumentException("任务不存在: " + jobUuid);
         return job;
-    }
-
-    private String sha1(String input) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-1");
-            byte[] hash = digest.digest(input.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
     }
 }

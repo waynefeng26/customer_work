@@ -14,7 +14,7 @@ class StandardTemplateFieldsTest {
         List<String> headers = new ArrayList<>(StandardTemplateFields.ORDERED_LABELS);
         ColumnMappingResult result = StandardTemplateFields.matchStandardTemplate(headers);
         assertNotNull(result);
-        assertEquals(ColumnMappingResult.MappingSource.PROFILE, result.getSource());
+        assertEquals(ColumnMappingResult.MappingSource.STANDARD_TEMPLATE, result.getSource());
         assertEquals(1.0, result.getConfidence());
         assertEquals(30, result.getMapping().size());
         assertTrue(result.getUnmappedColumns().isEmpty());

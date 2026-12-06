@@ -94,7 +94,7 @@ bom:
     api-key: ${BOM_LLM_API_KEY:}
     base-url: ${BOM_LLM_BASE_URL:}
     temperature: 0.1
-    max-tokens: 4096
+    max-tokens: 65536
     timeout-seconds: 60
 
 # BOM 文件存储共用 starter 的 MinIO 实例（bucket 不同）

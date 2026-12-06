@@ -43,6 +43,8 @@ public class ColumnMappingResult {
 
     /** 列映射来源 */
     public enum MappingSource {
+        /** 客户表头与标准模板精确匹配（确定性，无需用户确认） */
+        STANDARD_TEMPLATE,
         /** 命中历史 bom_column_profile 列映射模板 */
         PROFILE,
         /** AI（LLM）推断 */

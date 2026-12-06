@@ -127,6 +127,42 @@ class BomAgentJobExecutorTest {
         verify(agentFactory).releaseAgent("bom-test-uuid-4");
     }
 
+    @Test
+    void execute_agentFinishesButJobStuckInMatchingDet_marksJobFailed() {
+        // 工具失败（返回 success=false）时 Agent 会正常结束，任务却停在中间态
+        BomJobDO job = createJob(5L, "test-uuid-5", "MATCHING_DET");
+        when(jobMapper.selectById(5L)).thenReturn(job);
+
+        Msg doneMsg = Msg.builder().role(MsgRole.ASSISTANT)
+            .content(TextBlock.builder().text("匹配失败，请稍后重试").build()).build();
+        ReActAgent agent = mock(ReActAgent.class);
+        when(agent.call(anyString(), any(RuntimeContext.class))).thenReturn(Mono.just(doneMsg));
+        when(agentFactory.createAgent(5L, "test-uuid-5")).thenReturn(agent);
+
+        executor.execute(5L);
+
+        verify(jobMapper).updateById(argThat((BomJobDO j) ->
+            "FAILED".equals(j.getStatus())
+                && j.getErrorMessage().contains("MATCHING_DET")));
+        assertFalse(executor.isRunning(5L));
+    }
+
+    @Test
+    void execute_agentFinishesAtStableStatus_doesNotTouchJob() {
+        BomJobDO job = createJob(6L, "test-uuid-6", "REVIEW_READY");
+        when(jobMapper.selectById(6L)).thenReturn(job);
+
+        Msg doneMsg = Msg.builder().role(MsgRole.ASSISTANT)
+            .content(TextBlock.builder().text("done").build()).build();
+        ReActAgent agent = mock(ReActAgent.class);
+        when(agent.call(anyString(), any(RuntimeContext.class))).thenReturn(Mono.just(doneMsg));
+        when(agentFactory.createAgent(6L, "test-uuid-6")).thenReturn(agent);
+
+        executor.execute(6L);
+
+        verify(jobMapper, never()).updateById(any(BomJobDO.class));
+    }
+
     private BomJobDO createJob(Long id, String uuid, String status) {
         BomJobDO job = new BomJobDO();
         job.setId(id);

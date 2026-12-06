@@ -53,7 +53,14 @@ public class MappingStepHandler implements StepHandler {
             return StepResult.waitUser("MAPPING_PENDING");
         }
 
-        // 路径 A/B: PROFILE 来源，检查 autoConfirm
+        // 路径 A: 标准模板精确匹配，确定性映射，无需用户确认
+        if (source == ColumnMappingResult.MappingSource.STANDARD_TEMPLATE
+                && confidence >= AUTO_CONFIRM_THRESHOLD) {
+            log.info("job {} auto-confirm: source=STANDARD_TEMPLATE, confidence={}", job.getJobUuid(), confidence);
+            return StepResult.success("MAPPING");
+        }
+
+        // 路径 B: PROFILE 来源，检查 autoConfirm
         if (source == ColumnMappingResult.MappingSource.PROFILE) {
             if (confidence >= AUTO_CONFIRM_THRESHOLD && shouldAutoConfirm(job)) {
                 log.info("job {} auto-confirm: source=PROFILE, confidence={}", job.getJobUuid(), confidence);

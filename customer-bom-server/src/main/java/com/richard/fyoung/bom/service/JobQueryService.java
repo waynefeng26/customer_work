@@ -1,6 +1,7 @@
 package com.richard.fyoung.bom.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -73,19 +75,36 @@ public class JobQueryService {
     }
 
     /**
-     * 重试失败任务：Agent 模式下直接重新启动 Agent 执行。
+     * Agent 执行中的中间态。任务停在这些状态且当前没有 Agent 在跑（进程重启、旧版本遗留的卡死任务等），
+     * 说明它已无人推进，允许与 FAILED 一样重试。
      */
-    @Transactional
+    private static final Set<String> TRANSIENT_STATUSES = Set.of(
+        "CREATED", "PARSING", "MAPPING", "MATCHING_DET",
+        "MATCHING_PARAM", "ADJUDICATING", "ASSEMBLING");
+
+    /**
+     * 重试任务：Agent 模式下直接重新启动 Agent 执行。
+     *
+     * <p>允许重试的任务：FAILED，或停在中间态但没有 Agent 在执行的"卡死"任务。
+     * 不加 {@code @Transactional}：只有一条原子 UPDATE，且须保证 Agent 线程读到已提交的状态。</p>
+     */
     public void retryJob(String jobUuid) {
         BomJobDO job = findJob(jobUuid);
-        if (!"FAILED".equals(job.getStatus())) {
-            throw new IllegalStateException("只有 FAILED 状态的任务可以重试");
+        boolean failed = "FAILED".equals(job.getStatus());
+        boolean stuck = TRANSIENT_STATUSES.contains(job.getStatus())
+            && !agentJobExecutor.isRunning(job.getId());
+        if (!failed && !stuck) {
+            throw new IllegalStateException(TRANSIENT_STATUSES.contains(job.getStatus())
+                ? "任务正在执行中，请稍后再试"
+                : "只有失败或卡死的任务可以重试，当前状态: " + job.getStatus());
         }
-        // 重置状态，Agent 根据当前状态自行判断从哪步开始
-        job.setStatus("CREATED");
-        job.setErrorMessage(null);
-        job.setUpdatedAt(LocalDateTime.now());
-        jobMapper.updateById(job);
+        // 重置状态，Agent 根据当前状态自行判断从哪步开始。
+        // 用条件更新：updateById 会忽略 null，无法清空 errorMessage
+        jobMapper.update(null, new LambdaUpdateWrapper<BomJobDO>()
+            .eq(BomJobDO::getId, job.getId())
+            .set(BomJobDO::getStatus, "CREATED")
+            .set(BomJobDO::getErrorMessage, null)
+            .set(BomJobDO::getUpdatedAt, LocalDateTime.now()));
         agentJobExecutor.executeAsync(job.getId(), job.getTenantId());
         log.info("job {} retry: agent re-started", jobUuid);
     }

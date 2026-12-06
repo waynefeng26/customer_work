@@ -1,6 +1,7 @@
 package com.richard.fyoung.bom.agent.tools;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.richard.fyoung.bom.agent.BomToolNames;
@@ -131,17 +132,19 @@ public class BomMatchPipelineTool {
                     break;
                 }
                 if (status == 2) {
-                    return errorResult("匹配服务转换失败 (transformHrtBom=2)");
+                    // 匹配服务侧已判定失败：该 bomId 不可复用，重试需重新创建
+                    return failJob(job, "匹配服务转换失败 (transformHrtBom=2)", true);
                 }
             }
 
             if (statusResp == null || (statusResp.getTransformHrtBom() != null && statusResp.getTransformHrtBom() != 0)) {
-                return errorResult("匹配服务超时（轮询 " + MAX_POLLS + " 次）");
+                // 保留 extJobId：重试时可直接继续轮询，不重复创建
+                return failJob(job, "匹配服务超时（轮询 " + MAX_POLLS + " 次）", false);
             }
 
             String importNo = statusResp.getImportNo();
             if (importNo == null || importNo.isBlank()) {
-                return errorResult("匹配完成但 importNo 为空");
+                return failJob(job, "匹配完成但 importNo 为空", true);
             }
 
             // ========== 阶段 C：拉取结果 + 写入数据库 ==========
@@ -216,11 +219,39 @@ public class BomMatchPipelineTool {
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return errorResult("确定性匹配被中断");
+            return failJob(job, "确定性匹配被中断", false);
         } catch (Exception e) {
             log.error("runDeterministicMatch failed for job {}", job.getJobUuid(), e);
-            return errorResult("确定性匹配失败: " + e.getMessage());
+            // 工具失败必须把任务落到 FAILED，否则任务会一直停在 MATCHING_DET 且无法重试
+            return failJob(job, "确定性匹配失败: " + e.getMessage(), false);
         }
+    }
+
+    /**
+     * 将任务标记为 FAILED（可被「重试」接口重新拉起），并返回错误结果给 Agent。
+     *
+     * <p>工具本身不抛异常（错误以 JSON 返回给 LLM），因此状态必须在这里显式落库。
+     * 用条件更新而非 {@code updateById}：既不会用过期实体覆盖其他字段，不会覆盖用户已取消的任务，
+     * 也能真正把 extJobId 置为 NULL（updateById 默认忽略 null 字段）。</p>
+     *
+     * @param clearExtJobId 匹配服务侧的 bomId 已不可复用时置空，避免重试时轮询到旧的失败任务
+     */
+    private String failJob(BomJobDO job, String message, boolean clearExtJobId) {
+        try {
+            LambdaUpdateWrapper<BomJobDO> wrapper = new LambdaUpdateWrapper<BomJobDO>()
+                .eq(BomJobDO::getId, job.getId())
+                .ne(BomJobDO::getStatus, "CANCELLED")
+                .set(BomJobDO::getStatus, "FAILED")
+                .set(BomJobDO::getErrorMessage, message)
+                .set(BomJobDO::getUpdatedAt, LocalDateTime.now());
+            if (clearExtJobId) {
+                wrapper.set(BomJobDO::getExtJobId, null);
+            }
+            jobMapper.update(null, wrapper);
+        } catch (Exception ex) {
+            log.error("failed to mark job {} as FAILED", job.getJobUuid(), ex);
+        }
+        return errorResult(message);
     }
 
     private BomMatchResultDO convertRow(BomJobDO job, EarlyBomPageResponse.EarlyBomRow row) {

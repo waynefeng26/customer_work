@@ -13,6 +13,8 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Agent 驱动的任务执行器（替代原 {@code BomWorkerScheduler} + {@code BomTaskQueue}）。
@@ -38,8 +40,28 @@ import java.time.LocalDateTime;
 @RequiredArgsConstructor
 public class BomAgentJobExecutor {
 
+    /**
+     * Agent 结束后允许任务停留的"稳定状态"：要么在等待用户操作，要么已是终态/交付态。
+     * 其余状态（CREATED / PARSING / MAPPING / MATCHING_DET 等）都是"执行中"的中间态，
+     * Agent 结束时若仍停在这些状态，说明某个工具失败或流程被中断，必须落到 FAILED，
+     * 否则任务既不会继续推进、也无法被重试。
+     */
+    private static final Set<String> STABLE_STATUSES = Set.of(
+        "MAPPING_PENDING", "REVIEW_READY", "REVIEW_PROCESSING",
+        "COMPLETED", "FAILED", "CANCELLED");
+
     private final BomConversionAgentFactory agentFactory;
     private final BomJobMapper jobMapper;
+
+    /** 当前正在由本实例执行的任务，用于防止重复启动，以及判断"卡住"的任务是否真的还在跑。 */
+    private final Set<Long> runningJobs = ConcurrentHashMap.newKeySet();
+
+    /**
+     * 该任务当前是否有 Agent 正在执行。
+     */
+    public boolean isRunning(Long jobId) {
+        return runningJobs.contains(jobId);
+    }
 
     /**
      * 异步执行 BOM 转换任务。
@@ -66,6 +88,11 @@ public class BomAgentJobExecutor {
         BomJobDO job = jobMapper.selectById(jobId);
         if (job == null) {
             log.error("job not found: {}", jobId);
+            return;
+        }
+
+        if (!runningJobs.add(jobId)) {
+            log.warn("job {} already running, skip duplicate execution", job.getJobUuid());
             return;
         }
 
@@ -101,13 +128,22 @@ public class BomAgentJobExecutor {
             job = jobMapper.selectById(jobId);
             if (job != null) {
                 log.info("job {} final status: {}", jobUuid, job.getStatus());
+                // 兜底：工具失败（返回 success=false 而非抛异常）时 Agent 会"正常"结束，
+                // 但任务可能停在 MATCHING_DET 等中间态，既不推进也不可重试。统一落到 FAILED。
+                if (!STABLE_STATUSES.contains(job.getStatus())) {
+                    log.error("job {} agent finished but job stuck in transient status {}, marking FAILED",
+                        jobUuid, job.getStatus());
+                    markJobFailed(jobId, "Agent 结束时任务仍停留在 " + job.getStatus()
+                        + "，流程未完成。Agent 输出：" + abbreviate(resultText, 300));
+                }
             }
 
         } catch (Exception e) {
             log.error("BOM agent execution failed: jobId={}", jobId, e);
-            markJobFailed(jobId, e.getMessage());
+            markJobFailed(jobId, "Agent execution failed: " + e.getMessage());
         } finally {
             agentFactory.releaseAgent(sessionId);
+            runningJobs.remove(jobId);
         }
     }
 
@@ -164,9 +200,16 @@ public class BomAgentJobExecutor {
         BomJobDO job = jobMapper.selectById(jobId);
         if (job != null && !"FAILED".equals(job.getStatus()) && !"CANCELLED".equals(job.getStatus())) {
             job.setStatus("FAILED");
-            job.setErrorMessage("Agent execution failed: " + errorMessage);
+            job.setErrorMessage(errorMessage);
             job.setUpdatedAt(LocalDateTime.now());
             jobMapper.updateById(job);
         }
+    }
+
+    private static String abbreviate(String text, int max) {
+        if (text == null) {
+            return "";
+        }
+        return text.length() <= max ? text : text.substring(0, max) + "...";
     }
 }

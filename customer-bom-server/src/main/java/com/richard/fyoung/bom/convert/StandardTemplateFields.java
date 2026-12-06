@@ -80,7 +80,7 @@ public final class StandardTemplateFields {
         if (mapping.size() < 5) return null;
 
         ColumnMappingResult result = new ColumnMappingResult();
-        result.setSource(ColumnMappingResult.MappingSource.PROFILE);
+        result.setSource(ColumnMappingResult.MappingSource.STANDARD_TEMPLATE);
         result.setMapping(mapping);
         result.setConfidence(1.0);
         result.setHeaderSignature(computeSignature(customerHeaders));

@@ -101,3 +101,44 @@ export function cancelBomJob(uuid: string) {
 export function retryBomJob(uuid: string) {
   return request<void>({ url: `/bom/jobs/${uuid}/retry`, method: 'post' })
 }
+
+export interface BomHeaderCandidate {
+  sheetIndex: number
+  headerRow: number
+  columns: string[]
+  confidence: number
+}
+
+export interface BomMappingInfo {
+  status: string
+  sheetName: string | null
+  headerRow: number | null
+  dataStartRow: number | null
+  /** 标准模板字段标签（有序） */
+  standardFields: string[]
+  /** key=标准字段标签, value=客户 Excel 列名 */
+  columnMapping: Record<string, string> | null
+  sheets?: { index: number; name: string; rowCount: number }[]
+  headerCandidates?: BomHeaderCandidate[]
+  columnMappingInfo?: {
+    source: string
+    confidence: number
+    unmappedColumns?: string[]
+  }
+}
+
+export interface ConfirmMappingRequest {
+  headerRow: number
+  dataStartRow: number
+  mappings: Record<string, string>
+  saveProfile?: boolean
+  autoConfirmNextTime?: boolean
+}
+
+export function getBomMapping(uuid: string) {
+  return request<BomMappingInfo>({ url: `/bom/jobs/${uuid}/mapping`, method: 'get' })
+}
+
+export function confirmBomMapping(uuid: string, data: ConfirmMappingRequest) {
+  return request<void>({ url: `/bom/jobs/${uuid}/mapping`, method: 'put', data })
+}

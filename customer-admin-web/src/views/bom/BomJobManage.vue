@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { UploadFilled, Download, View, Refresh } from '@element-plus/icons-vue'
 import type { UploadFile } from 'element-plus'
 import {
@@ -11,6 +11,9 @@ import {
   downloadFinalFile,
   cancelBomJob,
   retryBomJob,
+  getBomMapping,
+  confirmBomMapping,
+  type BomMappingInfo,
   type BomJob,
   type BomMatchResult,
   type CreateJobRequest,
@@ -190,6 +193,100 @@ async function handleRetry(row: BomJob) {
   }
 }
 
+// ========== 列映射确认（MAPPING_PENDING） ==========
+const mappingDialogVisible = ref(false)
+const mappingLoading = ref(false)
+const mappingSubmitting = ref(false)
+const mappingJob = ref<BomJob | null>(null)
+const mappingInfo = ref<BomMappingInfo | null>(null)
+const mappingForm = reactive({
+  headerRow: 0,
+  dataStartRow: 1,
+  saveProfile: false,
+  autoConfirmNextTime: false,
+})
+/** 标准字段标签 → 所选客户列名（空字符串=不映射） */
+const mappingDraft = ref<Record<string, string>>({})
+
+/** 可选的客户列：优先取当前表头行对应候选的列，缺失时退化为已映射/未映射列的并集 */
+const customerColumns = computed<string[]>(() => {
+  const info = mappingInfo.value
+  if (!info) return []
+  const candidates = info.headerCandidates ?? []
+  const picked =
+    candidates.find((c) => c.headerRow === mappingForm.headerRow) ??
+    [...candidates].sort((a, b) => b.confidence - a.confidence)[0]
+  if (picked?.columns?.length) {
+    return picked.columns.filter((c) => c && c.trim())
+  }
+  const set = new Set<string>()
+  Object.values(info.columnMapping ?? {}).forEach((c) => c && set.add(c))
+  info.columnMappingInfo?.unmappedColumns?.forEach((c) => c && set.add(c))
+  return [...set]
+})
+
+const mappedCount = computed(
+  () => Object.values(mappingDraft.value).filter((v) => v).length,
+)
+
+async function openMapping(row: BomJob) {
+  mappingJob.value = row
+  mappingInfo.value = null
+  mappingDialogVisible.value = true
+  mappingLoading.value = true
+  try {
+    const info = await getBomMapping(row.jobUuid)
+    mappingInfo.value = info
+    mappingForm.headerRow = info.headerRow ?? 0
+    mappingForm.dataStartRow = info.dataStartRow ?? mappingForm.headerRow + 1
+    mappingForm.saveProfile = false
+    mappingForm.autoConfirmNextTime = false
+    const draft: Record<string, string> = {}
+    info.standardFields.forEach((f) => {
+      draft[f] = info.columnMapping?.[f] ?? ''
+    })
+    mappingDraft.value = draft
+  } catch {
+    mappingDialogVisible.value = false
+  } finally {
+    mappingLoading.value = false
+  }
+}
+
+function handleHeaderRowChange(v: number | undefined) {
+  mappingForm.headerRow = v ?? 0
+  mappingForm.dataStartRow = mappingForm.headerRow + 1
+}
+
+async function submitMapping() {
+  if (!mappingJob.value) return
+  const mappings: Record<string, string> = {}
+  Object.entries(mappingDraft.value).forEach(([field, col]) => {
+    if (col) mappings[field] = col
+  })
+  if (Object.keys(mappings).length === 0) {
+    ElMessage.warning('至少需要映射一个字段')
+    return
+  }
+  mappingSubmitting.value = true
+  try {
+    await confirmBomMapping(mappingJob.value.jobUuid, {
+      headerRow: mappingForm.headerRow,
+      dataStartRow: mappingForm.dataStartRow,
+      mappings,
+      saveProfile: mappingForm.saveProfile,
+      autoConfirmNextTime: mappingForm.saveProfile && mappingForm.autoConfirmNextTime,
+    })
+    ElMessage.success('列映射已确认，任务继续执行')
+    mappingDialogVisible.value = false
+    await loadList()
+  } catch {
+    // request.ts 已提示
+  } finally {
+    mappingSubmitting.value = false
+  }
+}
+
 function formatTime(ts: string) {
   if (!ts) return '-'
   return ts.replace('T', ' ').substring(0, 19)
@@ -228,13 +325,16 @@ onMounted(loadList)
         <template #default="{ row }">
           <el-button size="small" :icon="View" @click="openDetail(row)">结果</el-button>
           <el-button
+            v-if="row.status === 'MAPPING_PENDING'"
+            size="small" type="primary" @click="openMapping(row)">确认映射</el-button>
+          <el-button
             v-if="['REVIEW_READY', 'REVIEW_PROCESSING', 'COMPLETED'].includes(row.status)"
             size="small" :icon="Download" @click="handleDownloadReview(row)">审核表</el-button>
           <el-button
             v-if="row.status === 'COMPLETED'"
             size="small" type="success" :icon="Download" @click="handleDownloadFinal(row)">最终BOM</el-button>
           <el-button
-            v-if="row.status === 'FAILED'"
+            v-if="['FAILED', 'PARSING', 'MAPPING', 'MATCHING_DET', 'MATCHING_PARAM', 'ADJUDICATING', 'ASSEMBLING'].includes(row.status)"
             size="small" type="warning" @click="handleRetry(row)">重试</el-button>
           <el-button
             v-if="!['COMPLETED', 'FAILED', 'CANCELLED'].includes(row.status)"
@@ -287,6 +387,60 @@ onMounted(loadList)
       <template #footer>
         <el-button @click="createDialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="creating" @click="handleCreate">创建任务</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 列映射确认 -->
+    <el-dialog v-model="mappingDialogVisible" title="确认列映射" width="720px" destroy-on-close>
+      <div v-loading="mappingLoading" style="min-height: 120px">
+        <template v-if="mappingInfo">
+          <el-alert
+            v-if="mappingInfo.columnMappingInfo"
+            type="info" :closable="false" show-icon style="margin-bottom: 12px"
+            :title="`映射来源：${mappingInfo.columnMappingInfo.source}，置信度 ${mappingInfo.columnMappingInfo.confidence}；已映射 ${mappedCount} / ${mappingInfo.standardFields.length} 个标准字段`" />
+          <el-form inline label-width="90px" style="margin-bottom: 4px">
+            <el-form-item label="Sheet">
+              <el-input :model-value="mappingInfo.sheetName || '-'" disabled style="width: 160px" />
+            </el-form-item>
+            <el-form-item label="表头行号">
+              <el-input-number
+                :model-value="mappingForm.headerRow" :min="0" controls-position="right"
+                style="width: 120px" @change="handleHeaderRowChange" />
+            </el-form-item>
+            <el-form-item label="数据起始行">
+              <el-input-number
+                v-model="mappingForm.dataStartRow" :min="mappingForm.headerRow + 1"
+                controls-position="right" style="width: 120px" />
+            </el-form-item>
+          </el-form>
+          <div style="color: #909399; font-size: 12px; margin-bottom: 8px">行号从 0 开始计数</div>
+
+          <el-table :data="mappingInfo.standardFields.map((f) => ({ field: f }))" border size="small" max-height="380px">
+            <el-table-column prop="field" label="标准字段" width="200" />
+            <el-table-column label="客户 Excel 列">
+              <template #default="{ row }">
+                <el-select
+                  v-model="mappingDraft[row.field]" clearable filterable placeholder="不映射"
+                  style="width: 100%">
+                  <el-option v-for="c in customerColumns" :key="c" :label="c" :value="c" />
+                </el-select>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <div style="margin-top: 12px">
+            <el-checkbox v-model="mappingForm.saveProfile">保存为该客户的列映射模板</el-checkbox>
+            <el-checkbox
+              v-model="mappingForm.autoConfirmNextTime" :disabled="!mappingForm.saveProfile"
+              style="margin-left: 16px">下次相同表头自动确认</el-checkbox>
+          </div>
+        </template>
+      </div>
+      <template #footer>
+        <el-button @click="mappingDialogVisible = false">取消</el-button>
+        <el-button
+          type="primary" :loading="mappingSubmitting" :disabled="!mappingInfo"
+          @click="submitMapping">确认并继续</el-button>
       </template>
     </el-dialog>
 
