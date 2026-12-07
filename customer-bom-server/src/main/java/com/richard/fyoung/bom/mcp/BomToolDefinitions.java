@@ -190,8 +190,12 @@ public final class BomToolDefinitions {
             String result = TenantContext.callWith(tenantId, action::execute);
             return new McpSchema.CallToolResult(
                 List.of(new McpSchema.TextContent(result)), false);
-        } catch (Exception e) {
-            String message = e.getMessage() == null ? "工具执行失败" : e.getMessage();
+        } catch (Throwable e) {
+            // 用 Throwable 而不是 Exception 兜底：NoClassDefFoundError 等 LinkageError 属于 Error，
+            // Reactor 的 throwIfFatal 会把它当致命错误直接抛出，工具的 Mono 既不成功也不失败，
+            // MCP 响应永远发不出去，调用方只能干等到超时。这里转成 isError 结果，让调用方立刻看到真实原因。
+            log.error("[bom-mcp] tool execution failed", e);
+            String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             return new McpSchema.CallToolResult(
                 List.of(new McpSchema.TextContent("{\"success\":false,\"error\":\"" + message.replace("\"", "'") + "\"}")), true);
         }
