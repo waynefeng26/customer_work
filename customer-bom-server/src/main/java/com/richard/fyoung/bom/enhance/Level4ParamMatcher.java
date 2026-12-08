@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.richard.fyoung.bom.config.BomProperties;
+import com.richard.fyoung.bom.domain.dto.JobOptionsSnapshot;
 import com.richard.fyoung.bom.domain.entity.*;
 import com.richard.fyoung.bom.enhance.classify.Level1Classifier;
 import com.richard.fyoung.bom.enhance.classify.Level1Result;
@@ -108,8 +109,10 @@ public class Level4ParamMatcher {
         List<ClassificationResult> classifiedList = materialClassifier.classifyBatch(requests);
 
         // 6. 逐行处理
-        List<String> allowedStatuses = List.of("AP", "CA");
-        String deptPrefix = bomProperties.getDeptPrefixes().getOrDefault("2", "20");
+        // 候选物料的状态与料号段，取自用户创建任务时选的过滤条件（缺省 = 试产+批量 / 传统家电）
+        JobOptionsSnapshot options = JobOptionsSnapshot.parse(job == null ? null : job.getOptions(), objectMapper);
+        List<String> allowedStatuses = options.getMaterialStatus();
+        String deptPrefix = options.deptEnum().materialPrefix();
 
         for (ClassificationResult cr : classifiedList) {
             BomMatchResultDO result = resultMap.get(cr.getExtRowId());

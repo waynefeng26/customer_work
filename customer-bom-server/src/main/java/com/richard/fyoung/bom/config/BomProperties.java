@@ -28,9 +28,6 @@ public class BomProperties {
      */
     private String transformTemplateId = "c1e57ffbffb34af99e22b794e92c5182";
 
-    /** 部门料号前缀映射：key = 部门代码（如 "2"），value = 料号前缀（如 "20"） */
-    private Map<String, String> deptPrefixes = Map.of("1", "10", "2", "20");
-
     /** 客供料前缀列表 */
     private List<String> customerSupplyPrefixes = List.of("1030", "2030");
 

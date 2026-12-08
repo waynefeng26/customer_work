@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.richard.fyoung.bom.domain.dto.JobDetailResponse;
+import com.richard.fyoung.bom.domain.dto.JobOptionsSnapshot;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.domain.entity.BomMatchResultDO;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
@@ -97,6 +98,10 @@ public class JobQueryService {
         resp.setCustomerCode(job.getCustomerCode());
         resp.setProjectNo(job.getProjectNo());
         resp.setBomType(job.getBomType());
+        JobOptionsSnapshot options = JobOptionsSnapshot.parse(job.getOptions(), objectMapper);
+        resp.setCustVersionNo(options.getCustVersionNo());
+        resp.setRemark(options.getRemark());
+        resp.setOptions(options.toMap());
         resp.setCreatedAt(job.getCreatedAt());
         resp.setUpdatedAt(job.getUpdatedAt());
         try {

@@ -52,7 +52,6 @@ class BomAgentApplicationTest {
     void bomProperties_boundFromApplicationYml() {
         BomProperties p = ctx.getBean(BomProperties.class);
         assertEquals(60, p.getServiceTimeoutSeconds());
-        assertEquals("20", p.getDeptPrefixes().get("2"));
         assertTrue(p.getKeyMaterialRanks().contains("CCRTL"));
     }
 }

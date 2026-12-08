@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.richard.fyoung.bom.config.BomProperties;
 import com.richard.fyoung.bom.domain.dto.CreateJobRequest;
+import com.richard.fyoung.bom.domain.dto.JobOptionsSnapshot;
 import com.richard.fyoung.bom.domain.entity.BomFileDO;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.mapper.BomFileMapper;
@@ -77,17 +78,22 @@ public class BomJobService {
                 .eq(BomFileDO::getFileUuid, fileUuid));
         if (file == null) throw new IllegalArgumentException("文件不存在: " + fileUuid);
 
+        // 校验并规范化过滤条件（物料状态统一成编码、部门取值校验）；非法值抛 IllegalArgumentException
+        JobOptionsSnapshot options = request.toSnapshot();
+
         String jobUuid = UUID.randomUUID().toString();
         BomJobDO job = new BomJobDO();
         job.setJobUuid(jobUuid);
         job.setTenantId(getTenantId());
         job.setOwnerId(StpUtil.getLoginIdAsString());
-        job.setOwnerDept(request.getOptions().getDept());
-        job.setCustomerCode(request.getCustomerCode());
-        job.setProjectNo(request.getProjectNo());
+        job.setOwnerDept(options.getDept());
+        job.setCustomerCode(request.getCustomerCode().trim());
+        job.setProjectNo(request.getProjectNo() == null || request.getProjectNo().isBlank()
+            ? null : request.getProjectNo().trim());
         job.setBomType(request.getBomType());
         job.setSourceFileId(file.getId());
-        job.setOptions(objectMapper.writeValueAsString(request.getOptions()));
+        // 统一落成 snake_case JSON，匹配流水线 / L4 参数匹配都按同一份读取（见 JobOptionsSnapshot）
+        job.setOptions(objectMapper.writeValueAsString(options.toMap()));
         job.setStatus("CREATED");
         job.setProgress("{}");
         job.setStats("{}");

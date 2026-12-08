@@ -2,7 +2,6 @@ package com.richard.fyoung.bom.agent.tools;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.richard.fyoung.bom.agent.BomToolNames;
 import com.richard.fyoung.bom.client.BomServiceClient;
@@ -13,6 +12,7 @@ import com.richard.fyoung.bom.client.dto.EarlyBomQuery;
 import com.richard.fyoung.bom.config.BomProperties;
 import com.richard.fyoung.bom.convert.ColumnMappingResult;
 import com.richard.fyoung.bom.convert.ExcelConvertService;
+import com.richard.fyoung.bom.domain.dto.JobOptionsSnapshot;
 import com.richard.fyoung.bom.domain.entity.BomFileDO;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.domain.entity.BomMatchResultDO;
@@ -108,15 +108,12 @@ public class BomMatchPipelineTool {
 
                 String fileUrl = bomProperties.getMinioPublicUrl() + "/" + objectKey;
 
-                Map<String, Object> options = objectMapper.readValue(
-                    job.getOptions(), new TypeReference<>() {});
-                CreateBomRequest request = CreateBomRequest.builder()
-                    .custId(job.getCustomerCode())
-                    .projectNo(job.getProjectNo())
-                    .importFilePath(fileUrl)
-                    .transformTemplateId(bomProperties.getTransformTemplateId())
-                    .dept(String.valueOf(options.getOrDefault("dept", "1")))
-                    .materialStatus(String.valueOf(options.getOrDefault("material_status", "CA,AP")))
+                JobOptionsSnapshot options = JobOptionsSnapshot.parse(job.getOptions(), objectMapper);
+                CreateBomRequest request = options.applyTo(CreateBomRequest.builder()
+                        .custId(job.getCustomerCode())
+                        .projectNo(job.getProjectNo())
+                        .importFilePath(fileUrl)
+                        .transformTemplateId(bomProperties.getTransformTemplateId()))
                     .build();
 
                 String bomId = bomServiceClient.createCustomerBom(request);

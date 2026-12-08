@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import java.util.stream.Collectors;
+
 @Slf4j
 @RestControllerAdvice(basePackages = "com.richard.fyoung.bom.api")
 public class GlobalExceptionHandler {
@@ -31,7 +33,21 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({MethodArgumentNotValidException.class, BindException.class})
     @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public BomResponse<Void> handleValidation(Exception e) {
+    public BomResponse<Void> handleValidation(BindException e) {
+        // 带上字段级提示（如"请选择客户编号"），前端可直接展示；校验注解的 message 都是面向用户的文案
+        String detail = e.getBindingResult().getFieldErrors().stream()
+            .map(fe -> fe.getDefaultMessage() != null ? fe.getDefaultMessage() : fe.getField())
+            .distinct()
+            .collect(Collectors.joining("；"));
+        return detail.isEmpty()
+            ? BomResponse.error(BomErrorCode.PARAM_INVALID)
+            : BomResponse.error(BomErrorCode.PARAM_INVALID.getCode(), detail);
+    }
+
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public BomResponse<Void> handleUnreadable(Exception e) {
+        // 请求体不是合法 JSON 或字段类型不对（如把"是/否"字段传成了字符串）
         return BomResponse.error(BomErrorCode.PARAM_INVALID);
     }
 

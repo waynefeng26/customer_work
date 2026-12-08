@@ -6,6 +6,7 @@ import com.richard.fyoung.bom.domain.dto.BomErrorCode;
 import com.richard.fyoung.bom.domain.dto.BomResponse;
 import com.richard.fyoung.bom.domain.dto.CreateJobRequest;
 import com.richard.fyoung.bom.domain.dto.JobDetailResponse;
+import com.richard.fyoung.bom.domain.dto.JobFormOptions;
 import com.richard.fyoung.bom.service.BomJobService;
 import com.richard.fyoung.bom.service.JobQueryService;
 import jakarta.validation.Valid;
@@ -31,6 +32,19 @@ public class JobController {
     private final BomJobService bomJobService;
     private final JobQueryService jobQueryService;
 
+    /**
+     * "新建任务"表单的下拉选项与默认值：所属部门（2=10-传统家电 / 1=20-汽车电子）、物料状态等。
+     * 前端渲染表单前先调一次，不要在前端硬编码 key 与料号段的对应关系。
+     */
+    @GetMapping("/form-options")
+    public BomResponse<JobFormOptions> formOptions() {
+        return BomResponse.ok(JobFormOptions.build());
+    }
+
+    /**
+     * 创建转换任务。必填：fileUuid、customerCode、options 内的物料状态 / 合并位号 / 所属部门 /
+     * 过滤客供料 / 过滤客户专用料标识 / AVL 匹配是否匹配品牌；其余可选。
+     */
     @SaCheckPermission("bom:create")
     @PostMapping
     public BomResponse<Map<String, String>> createJob(@Valid @RequestBody CreateJobRequest request) {
@@ -38,7 +52,8 @@ public class JobController {
             String jobUuid = bomJobService.createJob(request.getFileUuid(), request);
             return BomResponse.ok(Map.of("jobUuid", jobUuid));
         } catch (IllegalArgumentException e) {
-            return BomResponse.error(BomErrorCode.PARAM_INVALID);
+            // 文件不存在 / 物料状态或部门取值不合法：消息本身面向用户，原样返回便于表单提示
+            return BomResponse.error(BomErrorCode.PARAM_INVALID.getCode(), e.getMessage());
         } catch (Exception e) {
             log.error("createJob failed", e);
             return BomResponse.error(BomErrorCode.INTERNAL_ERROR);
