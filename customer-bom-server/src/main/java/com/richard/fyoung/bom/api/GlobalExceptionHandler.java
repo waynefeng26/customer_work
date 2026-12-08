@@ -4,6 +4,7 @@ import cn.dev33.satoken.exception.NotLoginException;
 import cn.dev33.satoken.exception.NotPermissionException;
 import com.richard.fyoung.bom.domain.dto.BomErrorCode;
 import com.richard.fyoung.bom.domain.dto.BomResponse;
+import com.richard.fyoung.customerwork.infra.gateway.CrossDbUnavailableException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.BindException;
@@ -32,6 +33,14 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public BomResponse<Void> handleValidation(Exception e) {
         return BomResponse.error(BomErrorCode.PARAM_INVALID);
+    }
+
+    @ExceptionHandler(CrossDbUnavailableException.class)
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public BomResponse<Void> handleBaseDataUnavailable(CrossDbUnavailableException e) {
+        // 详细原因（含 JDBC URL）只进日志，不回给前端
+        log.error("base data datasource unavailable: {}", e.rootMessage());
+        return BomResponse.error(BomErrorCode.BASE_DATA_UNAVAILABLE);
     }
 
     @ExceptionHandler(Exception.class)

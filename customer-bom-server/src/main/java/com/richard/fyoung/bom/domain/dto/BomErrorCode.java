@@ -26,7 +26,9 @@ public enum BomErrorCode {
     /** 服务内部错误 */
     INTERNAL_ERROR(50001, "内部错误"),
     /** LLM 服务不可用 */
-    LLM_UNAVAILABLE(50301, "LLM 服务不可用");
+    LLM_UNAVAILABLE(50301, "LLM 服务不可用"),
+    /** jeecg-boot 基础数据库（客户/项目）不可达 */
+    BASE_DATA_UNAVAILABLE(50302, "客户/项目基础数据库暂不可用");
 
     /** 业务错误码 */
     private final int code;

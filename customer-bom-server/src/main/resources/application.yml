@@ -48,6 +48,18 @@ mybatis-plus:
 
 # BOM Agent 自定义配置
 bom:
+  # 第二数据源：jeecg-boot 库（旁路接入，惰性建连，启动期不连接；主数据源仍是 spring.datasource）
+  # 用法见 BomJeecgDataSourceProvider。生产环境请用环境变量覆盖账号密码。
+  datasource:
+    jeecg:
+      pool-name: bom-jeecg-pool
+      url: ${BOM_JEECG_DB_URL:jdbc:mysql://10.16.9.91:3306/jeecg-boot?characterEncoding=UTF-8&useUnicode=true&useSSL=false&tinyInt1isBit=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true&connectTimeout=10000&socketTimeout=300000}
+      username: ${BOM_JEECG_DB_USER:jeecgboottest}
+      password: ${BOM_JEECG_DB_PASSWORD:Test@123}
+      maximum-pool-size: 5
+      minimum-idle: 0
+      connection-timeout-ms: 10000
+      read-only: false
   # MCP Server：暴露 BOM 工具给智能体平台
   mcp:
     enabled: true
