@@ -68,6 +68,31 @@ class BomServiceClientWireMockTest {
     }
 
     @Test
+    void createCustomerBom_carriesAccessTokenAndFullBody() {
+        wireMock.stubFor(post(urlEqualTo("/bmcustomerbom/bmCustomerBom/add"))
+            .willReturn(okJson("{\"success\": true, \"result\": \"bom-1\"}")));
+
+        BomProperties props = new BomProperties();
+        props.setServiceUrl("http://localhost:" + wireMock.port());
+        props.setServiceAccessToken("test-token");
+        BomServiceClient configured = new BomServiceClient(
+            new com.richard.fyoung.bom.config.BomServiceClientConfig()
+                .bomServiceRestTemplate(new RestTemplateBuilder(), props),
+            props, new ObjectMapper());
+
+        configured.createCustomerBom(CreateBomRequest.builder().custId("600001").build());
+
+        wireMock.verify(postRequestedFor(urlEqualTo("/bmcustomerbom/bmCustomerBom/add"))
+            .withHeader("X-Access-Token", equalTo("test-token"))
+            .withHeader("Content-Type", containing("application/json"))
+            .withRequestBody(matchingJsonPath("$.id", equalTo("")))
+            .withRequestBody(matchingJsonPath("$.importNo", equalTo("")))
+            .withRequestBody(matchingJsonPath("$.coordinatePath", equalTo("")))
+            .withRequestBody(matchingJsonPath("$.transformTemplateId",
+                equalTo(props.getTransformTemplateId()))));
+    }
+
+    @Test
     void createCustomerBom_businessError() {
         wireMock.stubFor(post(urlEqualTo("/bmcustomerbom/bmCustomerBom/add"))
             .willReturn(okJson("""

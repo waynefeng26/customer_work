@@ -18,6 +18,16 @@ public class BomServiceClientConfig {
     public RestTemplate bomServiceRestTemplate(RestTemplateBuilder builder, BomProperties properties) {
         return builder
             .rootUri(properties.getServiceUrl())
+            // jeecg-boot 以 X-Access-Token 头鉴权，缺失/过期均返回 401；每次请求现取，便于后续改为按用户动态获取
+            .additionalInterceptors((request, body, execution) -> {
+                String token = properties.getServiceAccessToken();
+                if (token != null && !token.isBlank()) {
+                    request.getHeaders().set("X-Access-Token", token);
+                }
+                // classpath 上有 XML 转换器时 Accept 可能带 XML，jeecg-boot 只返回 JSON，这里强制
+                request.getHeaders().setAccept(java.util.List.of(org.springframework.http.MediaType.APPLICATION_JSON));
+                return execution.execute(request, body);
+            })
             .setConnectTimeout(Duration.ofSeconds(10))
             .setReadTimeout(Duration.ofSeconds(properties.getServiceTimeoutSeconds()))
             .build();

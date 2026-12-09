@@ -17,6 +17,12 @@ public class BomProperties {
     /** 现有 SpringBoot BOM 匹配服务 URL */
     private String serviceUrl = "http://127.0.0.1:8080/jeecg-boot";
 
+    /**
+     * 调用匹配服务（jeecg-boot）时携带的 {@code X-Access-Token}。
+     * <p>目前先固定配置；后续改为按当前用户动态获取（届时替换 {@code BomServiceClientConfig} 中的拦截器取值即可）。</p>
+     */
+    private String serviceAccessToken = "";
+
     /** 现有服务调用超时（秒） */
     private int serviceTimeoutSeconds = 600;
 

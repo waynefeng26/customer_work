@@ -6,6 +6,8 @@ import com.richard.fyoung.bom.config.BomProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
@@ -60,7 +62,7 @@ public class BomServiceClient {
             ResponseEntity<Map> response = restTemplate.exchange(
                 "/bmcustomerbom/bmCustomerBom/add",
                 HttpMethod.POST,
-                new HttpEntity<>(request),
+                jsonEntity(request),
                 Map.class);
 
             Map<String, Object> body = response.getBody();
@@ -140,7 +142,7 @@ public class BomServiceClient {
         try {
             ResponseEntity<Map> response = restTemplate.exchange(
                     "/bom/bmHetEarlyBom/supplement?bomId=" + bomId,
-                    HttpMethod.POST, new HttpEntity<>(request), Map.class);
+                    HttpMethod.POST, jsonEntity(request), Map.class);
             Map<String, Object> body = response.getBody();
             log.info("supplementResult for bomId={}: {}", bomId,
                     body != null ? body.getOrDefault("message", "ok") : "null");
@@ -157,6 +159,17 @@ public class BomServiceClient {
 
     public Map<String, Object> writeMapping(Map<String, Object> mappings) {
         throw new UnsupportedOperationException("writeMapping: P6 阶段实现");
+    }
+
+    /**
+     * 显式声明 JSON：classpath 上存在 jackson-dataformat-xml 时，RestTemplate 会按 Accept 把请求体序列化成 XML，
+     * 而 jeecg-boot 只认 JSON。
+     */
+    private static <T> HttpEntity<T> jsonEntity(T body) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setAccept(java.util.List.of(MediaType.APPLICATION_JSON));
+        return new HttpEntity<>(body, headers);
     }
 
     @SuppressWarnings("unchecked")

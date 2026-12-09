@@ -70,7 +70,9 @@ bom:
     timeout-ms: 3000
     permission-cache-ttl-seconds: 60
   # 现有 SpringBoot BOM 匹配服务地址
-  service-url: ${BOM_SERVICE_URL:http://127.0.0.1:8080/jeecg-boot}
+  service-url: ${BOM_SERVICE_URL:http://10.16.9.97/jeecg-boot}
+  # 调用匹配服务的 X-Access-Token（临时写死，后期改为按用户动态获取；过期后用 BOM_SERVICE_ACCESS_TOKEN 覆盖）
+  service-access-token: ${BOM_SERVICE_ACCESS_TOKEN:eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJleHAiOjE3OTcxMDM0NjYsInVzZXJuYW1lIjoiODAwMjQ2NDgifQ.02BWHVKaP108_fjGYVkx2u3ultkDSU-X3oJf8JBTyig}
   service-timeout-seconds: 60
   # ★ 匹配服务固定模板 ID（匹配服务只维护一套标准 BOM 模板，Agent 负责格式转换）
   transform-template-id: ${BOM_TRANSFORM_TEMPLATE_ID:c1e57ffbffb34af99e22b794e92c5182}

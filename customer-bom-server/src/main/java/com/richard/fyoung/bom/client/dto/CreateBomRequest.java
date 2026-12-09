@@ -12,6 +12,18 @@ import lombok.Data;
 @Builder
 public class CreateBomRequest {
 
+    /** 新增时固定传空串（与 jeecg-boot 前端新增请求一致） */
+    @Builder.Default
+    private String id = "";
+
+    /** 坐标文件路径，Agent 暂不使用，传空串 */
+    @Builder.Default
+    private String coordinatePath = "";
+
+    /** 导入单号，由匹配服务生成，新增时传空串 */
+    @Builder.Default
+    private String importNo = "";
+
     /** 客户编码（对应 het_customer_info.customer_code） */
     private String custId;
 
