@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.richard.fyoung.bom.agent.BomToolNames;
 import com.richard.fyoung.bom.config.BomProperties;
+import com.richard.fyoung.bom.domain.dto.JobFormOptions;
+import com.richard.fyoung.bom.domain.dto.JobOptionsSnapshot;
 import com.richard.fyoung.bom.domain.entity.BomFileDO;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.mapper.BomFileMapper;
@@ -39,18 +41,32 @@ public class BomJobCreationTool {
         + "当用户表达创建BOM任务的意图时，必须立即调用此工具（无需携带任何参数），"
         + "系统会自动弹出可视化表单供用户填写文件和参数信息。"
         + "切勿在聊天中询问参数，始终通过调用工具触发表单。"
-        + "用户通过表单提交参数后，再次调用此工具并传入所有参数即可创建任务。")
+        + "用户通过表单提交参数后，再次调用此工具并传入表单 JSON 中的所有字段即可创建任务。")
     public String createBomJob(
             @ToolParam(name = "fileUuid", required = false,
                 description = "已上传文件的 UUID，由表单提交后提供") String fileUuid,
             @ToolParam(name = "customerCode", required = false,
-                description = "客户编码，由表单提交后提供") String customerCode,
+                description = "客户编号，由表单提交后提供") String customerCode,
             @ToolParam(name = "projectNo", required = false,
-                description = "项目号，可选") String projectNo,
+                description = "项目编号，可选") String projectNo,
             @ToolParam(name = "bomType", required = false,
                 description = "BOM 类型：OEM 或 ODM，默认 OEM") String bomType,
             @ToolParam(name = "dept", required = false,
-                description = "部门编号，默认 2") String dept,
+                description = "所属部门：2=10-传统家电，1=20-汽车电子；默认 2") String dept,
+            @ToolParam(name = "custVersionNo", required = false,
+                description = "客户版本号，可选") String custVersionNo,
+            @ToolParam(name = "remark", required = false,
+                description = "备注，可选") String remark,
+            @ToolParam(name = "materialStatus", required = false,
+                description = "物料状态，多个用英文逗号分隔：CA=试产，AP=批量，YF=研发，NA=测试；默认 CA,AP") String materialStatus,
+            @ToolParam(name = "mergeTags", required = false,
+                description = "合并位号：1=是，0=否，2=是但物料等级不同的不合并；默认 1") String mergeTags,
+            @ToolParam(name = "excludeCustomerSupply", required = false,
+                description = "过滤客供料：1/true=是，0/false=否；默认是") String excludeCustomerSupply,
+            @ToolParam(name = "excludeLoa", required = false,
+                description = "过滤客户专用料标识：1/true=是，0/false=否；默认是") String excludeLoa,
+            @ToolParam(name = "amlMatchBrand", required = false,
+                description = "AVL 匹配需要匹配品牌：1/true=是，0/false=否；默认否") String amlMatchBrand,
             @ToolParam(name = "sessionId", required = false,
                 description = "智能体会话 ID，由系统自动注入") String sessionId,
             @ToolParam(name = "tenantId", required = false,
@@ -62,6 +78,18 @@ public class BomJobCreationTool {
         if (fileUuid == null || fileUuid.isBlank()
                 || customerCode == null || customerCode.isBlank()) {
             return formRequiredResult();
+        }
+
+        JobOptionsSnapshot options;
+        try {
+            options = JobOptionsSnapshot.ofStrict(dept, materialStatus, mergeTags,
+                    excludeCustomerSupply, excludeLoa, amlMatchBrand, custVersionNo, remark)
+                .toBuilder()
+                .enableParamMatch(bomProperties.isEnableParamMatch())
+                .enableCrossCheck(bomProperties.isEnableCrossCheck())
+                .build();
+        } catch (IllegalArgumentException e) {
+            return errorResult(e.getMessage());
         }
 
         try {
@@ -77,19 +105,13 @@ public class BomJobCreationTool {
             job.setJobUuid(jobUuid);
             job.setTenantId(tenantId != null ? tenantId : "default");
             job.setOwnerId(ownerId != null ? ownerId : "system");
-            job.setOwnerDept(dept != null ? dept : "2");
+            job.setOwnerDept(options.getDept());
             job.setSessionId(sessionId);
-            job.setCustomerCode(customerCode);
-            job.setProjectNo(projectNo);
-            job.setBomType(bomType != null ? bomType : "OEM");
+            job.setCustomerCode(customerCode.trim());
+            job.setProjectNo(projectNo == null || projectNo.isBlank() ? null : projectNo.trim());
+            job.setBomType(bomType != null && !bomType.isBlank() ? bomType : "OEM");
             job.setSourceFileId(file.getId());
-
-            Map<String, Object> options = new LinkedHashMap<>();
-            options.put("dept", dept != null ? dept : "2");
-            options.put("material_status", "CA,AP");
-            options.put("enable_param_match", bomProperties.isEnableParamMatch());
-            options.put("enable_cross_check", bomProperties.isEnableCrossCheck());
-            job.setOptions(objectMapper.writeValueAsString(options));
+            job.setOptions(objectMapper.writeValueAsString(options.toMap()));
 
             job.setStatus("CREATED");
             job.setProgress("{}");
@@ -102,15 +124,17 @@ public class BomJobCreationTool {
             result.put("success", true);
             result.put("jobId", job.getId());
             result.put("jobUuid", jobUuid);
-            result.put("customerCode", customerCode);
-            result.put("projectNo", projectNo);
+            result.put("customerCode", job.getCustomerCode());
+            result.put("projectNo", job.getProjectNo());
             result.put("fileUuid", fileUuid);
             result.put("fileName", file.getOriginalName());
+            result.put("dept", options.deptEnum().label());
+            result.put("materialStatus", options.getMaterialStatus());
             result.put("currentStatus", "CREATED");
             result.put("nextAction", "调用 parse_bom_file 开始解析文件");
 
-            log.info("job created via MCP: uuid={}, customer={}, file={}",
-                jobUuid, customerCode, fileUuid);
+            log.info("job created via MCP: uuid={}, customer={}, file={}, options={}",
+                jobUuid, customerCode, fileUuid, options);
             return objectMapper.writeValueAsString(result);
 
         } catch (Exception e) {
@@ -123,12 +147,25 @@ public class BomJobCreationTool {
      * 返回表单请求标记。admin-server 侧的 McpFormBridgeMiddleware 检测到
      * {@code __formRequired=true} 后抛 ToolSuspendException，前端据此渲染
      * BomJobCreationForm 表单组件。
+     *
+     * <p>载荷带上 {@code options}（部门 / 物料状态下拉）与 {@code defaults}（表单默认值），
+     * 前端无需硬编码部门 key 与料号段的对应关系。</p>
      */
     private String formRequiredResult() {
-        return "{\"__formRequired\":true,"
-            + "\"formType\":\"bom_job_creation\","
-            + "\"message\":\"请在表单中填写 BOM 任务信息\","
-            + "\"defaults\":{\"bomType\":\"OEM\",\"dept\":\"2\"}}";
+        JobFormOptions form = JobFormOptions.build();
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("__formRequired", true);
+        payload.put("formType", "bom_job_creation");
+        payload.put("message", "请在表单中填写 BOM 任务信息");
+        payload.put("defaults", form.defaults());
+        payload.put("options", Map.of("depts", form.depts(), "materialStatuses", form.materialStatuses()));
+        try {
+            return objectMapper.writeValueAsString(payload);
+        } catch (Exception e) {
+            // 序列化固定结构不应失败；兜底给出最小载荷，保证表单仍能弹出
+            return "{\"__formRequired\":true,\"formType\":\"bom_job_creation\","
+                + "\"message\":\"请在表单中填写 BOM 任务信息\"}";
+        }
     }
 
     private String errorResult(String message) {

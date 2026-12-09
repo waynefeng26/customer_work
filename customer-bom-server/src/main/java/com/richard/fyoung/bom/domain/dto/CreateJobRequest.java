@@ -45,7 +45,7 @@ public class CreateJobRequest {
     @Size(max = 500, message = "备注不能超过 500 字")
     private String remark;
 
-    @Pattern(regexp = "OEM|ODM", message = "BOM 类型只能是 OEM 或 ODM")
+    /** BOM 类型，默认 OEM（历史页面还会传 STANDARD 等值，这里不收紧以免破坏既有调用） */
     private String bomType = "OEM";
 
     @NotNull(message = "缺少过滤条件")

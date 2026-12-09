@@ -9,6 +9,7 @@ import lombok.Builder;
 import lombok.Value;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -108,6 +109,71 @@ public class JobOptionsSnapshot {
 
     private static String flag(boolean b) {
         return b ? "1" : "0";
+    }
+
+    // ===================== 严格构建（MCP 工具入参） =====================
+
+    /**
+     * 由字符串入参严格构建：空白取默认值，非法值抛 {@link IllegalArgumentException}（消息面向用户）。
+     * 供 MCP 工具使用——表单提交的值经 LLM 转成工具参数，类型不可靠，统一按字符串解析。
+     *
+     * @param materialStatus 逗号 / 分号 / 空白分隔的编码或中文名，如 "CA,AP"、"试产,批量"
+     * @param booleans       依次为 excludeCustomerSupply、excludeLoa、amlMatchBrand，接受 1/0、true/false、是/否
+     */
+    public static JobOptionsSnapshot ofStrict(String dept, String materialStatus, String mergeTags,
+                                              String excludeCustomerSupply, String excludeLoa,
+                                              String amlMatchBrand, String custVersionNo, String remark) {
+        JobOptionsSnapshot d = JobOptionsSnapshot.builder().build();
+        List<String> statuses = d.materialStatus;
+        if (materialStatus != null && !materialStatus.isBlank()) {
+            statuses = Arrays.stream(materialStatus.split("[,，;；\\s]+"))
+                .filter(s -> !s.isBlank())
+                .map(s -> MaterialStatus.require(s).code())
+                .distinct()
+                .toList();
+            if (statuses.isEmpty()) {
+                statuses = d.materialStatus;
+            }
+        }
+        int merge = d.mergeTags;
+        if (mergeTags != null && !mergeTags.isBlank()) {
+            try {
+                merge = Integer.parseInt(mergeTags.trim());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("合并位号取值不合法: " + mergeTags);
+            }
+            if (merge < 0 || merge > 2) {
+                throw new IllegalArgumentException("合并位号取值不合法: " + mergeTags);
+            }
+        }
+        return JobOptionsSnapshot.builder()
+            .dept(dept == null || dept.isBlank() ? d.dept : BomDept.require(dept).key())
+            .materialStatus(statuses)
+            .mergeTags(merge)
+            .excludeCustomerSupply(strictBool("过滤客供料", excludeCustomerSupply, d.excludeCustomerSupply))
+            .excludeLoa(strictBool("过滤客户专用料标识", excludeLoa, d.excludeLoa))
+            .amlMatchBrand(strictBool("AVL 匹配需要匹配品牌", amlMatchBrand, d.amlMatchBrand))
+            .custVersionNo(blankToNull(custVersionNo))
+            .remark(blankToNull(remark))
+            .build();
+    }
+
+    private static boolean strictBool(String name, String v, boolean fallback) {
+        if (v == null || v.isBlank()) {
+            return fallback;
+        }
+        String s = v.trim();
+        if (s.equals("1") || s.equalsIgnoreCase("true") || s.equals("是")) {
+            return true;
+        }
+        if (s.equals("0") || s.equalsIgnoreCase("false") || s.equals("否")) {
+            return false;
+        }
+        throw new IllegalArgumentException(name + "取值不合法: " + v);
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
     }
 
     // ===================== 解析 =====================

@@ -34,7 +34,7 @@ const createForm = reactive<CreateJobRequest>({
   customerCode: '',
   projectNo: '',
   bomType: 'STANDARD',
-  options: { dept: '1' },
+  options: { dept: '2' },
 })
 const uploading = ref(false)
 const creating = ref(false)
@@ -104,7 +104,7 @@ function openCreate() {
   createForm.customerCode = ''
   createForm.projectNo = ''
   createForm.bomType = 'STANDARD'
-  createForm.options = { dept: '1' }
+  createForm.options = { dept: '2' }
   uploadedFileName.value = ''
   createDialogVisible.value = true
 }
@@ -397,10 +397,10 @@ onMounted(loadList)
             <el-option label="样机 BOM" value="PROTOTYPE" />
           </el-select>
         </el-form-item>
-        <el-form-item label="事业部">
-          <el-select v-model="createForm.options.dept">
-            <el-option label="事业部一" value="1" />
-            <el-option label="事业部二" value="2" />
+        <el-form-item label="所属部门">
+          <el-select v-model="createForm.options.dept" style="width: 100%">
+            <el-option label="10-传统家电【电动工具、国内家电、海外家电等】" value="2" />
+            <el-option label="20-汽车电子" value="1" />
           </el-select>
         </el-form-item>
       </el-form>

@@ -85,6 +85,38 @@ class JobOptionsSnapshotTest {
     }
 
     @Test
+    void ofStrictParsesFormValuesPassedThroughLlmAsStrings() {
+        JobOptionsSnapshot s = JobOptionsSnapshot.ofStrict("1", "试产, AP", "0", "false", "是", "1", " V2 ", " ");
+
+        assertThat(s.getDept()).isEqualTo("1");
+        assertThat(s.getMaterialStatus()).containsExactly("CA", "AP");
+        assertThat(s.getMergeTags()).isZero();
+        assertThat(s.isExcludeCustomerSupply()).isFalse();
+        assertThat(s.isExcludeLoa()).isTrue();
+        assertThat(s.isAmlMatchBrand()).isTrue();
+        assertThat(s.getCustVersionNo()).isEqualTo("V2");
+        assertThat(s.getRemark()).isNull();
+
+        // 全空 → 默认值
+        JobOptionsSnapshot d = JobOptionsSnapshot.ofStrict(null, null, null, null, null, null, null, null);
+        assertThat(d.getDept()).isEqualTo("2");
+        assertThat(d.getMaterialStatus()).containsExactly("CA", "AP");
+        assertThat(d.getMergeTags()).isEqualTo(1);
+    }
+
+    @Test
+    void ofStrictRejectsIllegalValues() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+            () -> JobOptionsSnapshot.ofStrict("9", null, null, null, null, null, null, null));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+            () -> JobOptionsSnapshot.ofStrict(null, "CA,02", null, null, null, null, null, null));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+            () -> JobOptionsSnapshot.ofStrict(null, null, "3", null, null, null, null, null));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+            () -> JobOptionsSnapshot.ofStrict(null, null, null, "maybe", null, null, null, null));
+    }
+
+    @Test
     void appliesAllFormFieldsToMatchServiceRequest() {
         JobOptionsSnapshot s = JobOptionsSnapshot.builder()
             .dept("1").materialStatus(List.of("CA", "AP")).mergeTags(0)

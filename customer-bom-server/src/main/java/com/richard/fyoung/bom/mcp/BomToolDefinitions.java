@@ -83,21 +83,17 @@ public final class BomToolDefinitions {
                     + "当用户表达创建BOM任务的意图时，必须立即调用此工具（无需携带任何参数），"
                     + "系统会自动弹出可视化表单供用户填写文件和参数信息。"
                     + "切勿在聊天中询问参数，始终通过调用工具触发表单。"
-                    + "用户通过表单提交参数后，再次调用此工具并传入所有参数即可创建任务。",
-                schema(Map.of(
-                    "fileUuid", stringProperty("已上传文件的 UUID，由表单提交后提供"),
-                    "customerCode", stringProperty("客户编码，由表单提交后提供"),
-                    "projectNo", stringProperty("项目号（可选）"),
-                    "bomType", stringProperty("BOM 类型：OEM 或 ODM，默认 OEM"),
-                    "dept", stringProperty("部门编号，默认 2"),
-                    "sessionId", stringProperty("智能体会话 ID，由系统自动注入"),
-                    "tenantId", stringProperty("租户 ID，由系统自动注入"),
-                    "ownerId", stringProperty("任务发起人 ID，由系统自动注入")),
-                    List.of()),
+                    + "用户通过表单提交参数后，再次调用此工具并传入表单 JSON 中的所有字段即可创建任务。",
+                schema(createJobProperties(), List.of()),
                 (exchange, args) -> wrapWithTenant(args, () -> jobCreationTool.createBomJob(
                     stringArg(args, "fileUuid"), stringArg(args, "customerCode"),
                     stringArg(args, "projectNo"), stringArg(args, "bomType"),
-                    stringArg(args, "dept"), stringArg(args, "sessionId"),
+                    stringArg(args, "dept"),
+                    stringArg(args, "custVersionNo"), stringArg(args, "remark"),
+                    listOrStringArg(args, "materialStatus"), stringArg(args, "mergeTags"),
+                    stringArg(args, "excludeCustomerSupply"), stringArg(args, "excludeLoa"),
+                    stringArg(args, "amlMatchBrand"),
+                    stringArg(args, "sessionId"),
                     stringArg(args, "tenantId"), stringArg(args, "ownerId")))),
 
             tool(BomToolNames.GET_JOB_STATUS,
@@ -147,6 +143,45 @@ public final class BomToolDefinitions {
 
     private static Map<String, Object> stringProperty(String description) {
         return Map.of("type", "string", "description", description);
+    }
+
+    /** create_bom_job 的入参 schema，字段与"新建任务"表单提交的 JSON 一一对应。 */
+    private static Map<String, Object> createJobProperties() {
+        Map<String, Object> p = new LinkedHashMap<>();
+        p.put("fileUuid", stringProperty("已上传文件的 UUID，由表单提交后提供"));
+        p.put("customerCode", stringProperty("客户编号，由表单提交后提供"));
+        p.put("projectNo", stringProperty("项目编号（可选）"));
+        p.put("custVersionNo", stringProperty("客户版本号（可选）"));
+        p.put("remark", stringProperty("备注（可选）"));
+        p.put("bomType", stringProperty("BOM 类型：OEM 或 ODM，默认 OEM"));
+        p.put("dept", stringProperty("所属部门：2=10-传统家电，1=20-汽车电子；默认 2"));
+        p.put("materialStatus", Map.of("type", "array", "items", Map.of("type", "string"),
+            "description", "物料状态（可多选）：CA=试产，AP=批量，YF=研发，NA=测试；默认 [CA, AP]"));
+        p.put("mergeTags", integerProperty("合并位号：1=是，0=否，2=是但物料等级不同的不合并；默认 1"));
+        p.put("excludeCustomerSupply", booleanProperty("过滤客供料，默认 true"));
+        p.put("excludeLoa", booleanProperty("过滤客户专用料标识，默认 true"));
+        p.put("amlMatchBrand", booleanProperty("AVL 匹配需要匹配品牌，默认 false"));
+        p.put("sessionId", stringProperty("智能体会话 ID，由系统自动注入"));
+        p.put("tenantId", stringProperty("租户 ID，由系统自动注入"));
+        p.put("ownerId", stringProperty("任务发起人 ID，由系统自动注入"));
+        return p;
+    }
+
+    private static Map<String, Object> booleanProperty(String description) {
+        return Map.of("type", "boolean", "description", description);
+    }
+
+    /** 数组参数转成逗号分隔字符串；非数组原样 toString。 */
+    private static String listOrStringArg(Map<String, Object> args, String key) {
+        Object value = args.get(key);
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof java.util.Collection<?> items) {
+            return items.stream().filter(java.util.Objects::nonNull)
+                .map(Object::toString).collect(java.util.stream.Collectors.joining(","));
+        }
+        return value.toString();
     }
 
     private static String stringArg(Map<String, Object> args, String key) {

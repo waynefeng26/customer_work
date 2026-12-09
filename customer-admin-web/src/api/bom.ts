@@ -52,11 +52,85 @@ export interface BomResultPage {
 export interface CreateJobRequest {
   fileUuid: string
   customerCode: string
-  projectNo: string
+  projectNo?: string
+  /** 客户版本号 */
+  custVersionNo?: string
+  remark?: string
   bomType: string
   options: {
+    /** 所属部门：2=10-传统家电，1=20-汽车电子（取值与下拉见 getBomJobFormOptions） */
     dept: string
+    /** 物料状态编码，多选：CA=试产 / AP=批量 / YF=研发 / NA=测试 */
+    materialStatus?: string[]
+    /** 合并位号：1=是，0=否，2=是但物料等级不同的不合并 */
+    mergeTags?: number
+    /** 过滤客供料 */
+    excludeCustomerSupply?: boolean
+    /** 过滤客户专用料标识 */
+    excludeLoa?: boolean
+    /** AVL 匹配需要匹配品牌 */
+    amlMatchBrand?: boolean
   }
+}
+
+export interface BomOption {
+  value: string
+  label: string
+}
+
+/** "新建任务"表单的下拉选项与默认值（GET /bom/jobs/form-options） */
+export interface BomJobFormOptions {
+  depts: BomOption[]
+  materialStatuses: BomOption[]
+  defaults: {
+    bomType: string
+    dept: string
+    materialStatus: string[]
+    mergeTags: number
+    excludeCustomerSupply: boolean
+    excludeLoa: boolean
+    amlMatchBrand: boolean
+  }
+}
+
+export interface BomCustomer {
+  id: string
+  customerCode: string
+  customerName: string
+  groupAbbreviation?: string
+  ruleType?: string
+}
+
+export interface BomProject {
+  id: string
+  projectNo: string
+  projectName: string
+  customerNo?: string
+}
+
+interface BomPageResult<T> {
+  records: T[]
+  total: number
+  page: number
+  size: number
+}
+
+export function getBomJobFormOptions() {
+  return request<BomJobFormOptions>({ url: '/bom/jobs/form-options', method: 'get' })
+}
+
+/** 客户检索（jeecg-boot 库 het_customer_info），keyword 模糊匹配编码/名称/集团 */
+export function searchBomCustomers(keyword: string, size = 20) {
+  return request<BomPageResult<BomCustomer>>({
+    url: '/bom/customers', method: 'get', params: { keyword, page: 1, size },
+  })
+}
+
+/** 项目检索（jeecg-boot 库 het_project_info），keyword 模糊匹配编号/名称 */
+export function searchBomProjects(keyword: string, size = 20) {
+  return request<BomPageResult<BomProject>>({
+    url: '/bom/projects', method: 'get', params: { keyword, page: 1, size },
+  })
 }
 
 export function uploadBomFile(file: File) {
