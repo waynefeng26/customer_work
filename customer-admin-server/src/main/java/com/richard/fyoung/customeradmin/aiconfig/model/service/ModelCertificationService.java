@@ -47,7 +47,14 @@ public class ModelCertificationService {
     private static final int MAX_MESSAGE_LENGTH = 500;
 
     /** 缺价时的摘要要指得出下一步落点：单价按 (provider, model) 精确匹配，改名或换厂商都要重新维护。 */
-    private static final String PRICE_MISSING = "未配置生效模型单价，请在计费管理维护该模型单价后重试";
+    /**
+     * 缺价提示。必须带上实际查价用的 provider/model：计费管理按这两个字段精确匹配，
+     * 而部署上的 provider 是接入协议（如 openai）、model 是上游模型 ID，都不是展示名；
+     * 提示里不给键，运营只能猜「明明录过价为什么查不到」。
+     */
+    private static final String PRICE_MISSING_FORMAT =
+        "未找到生效模型单价（查价键：厂商=%s，模型=%s）。请在计费管理新增同厂商、同模型名的单价，"
+            + "且生效时间不晚于当前时间、记录未被删除";
 
     private final ModelConfigAccess modelConfigAccess;
     private final ModelAssetService modelAssetService;
@@ -97,7 +104,7 @@ public class ModelCertificationService {
         ModelCertificationProbe.ProbeResult evidence = certificationProbe.probe(model, asset, secretValue, request);
         List<ModelCertificationCheckVO> checks = new ArrayList<>(evidence.checks());
         AiModelPrice price = modelPriceService.findEffectivePrice(model.getProvider(), model.getModel(), started);
-        appendCostChecks(checks, price, request);
+        appendCostChecks(checks, price, request, model);
 
         int passed = (int) checks.stream()
             .filter(check -> ModelCertificationCheckStatus.PASSED.name().equals(check.status())).count();
@@ -200,10 +207,11 @@ public class ModelCertificationService {
     }
 
     private void appendCostChecks(List<ModelCertificationCheckVO> checks, AiModelPrice price,
-                                  ModelCertificationRequest request) {
+                                  ModelCertificationRequest request, AiModelConfig model) {
         if (price == null) {
-            checks.add(failedCost("INPUT_COST", "输入成本", null, request.maxInputPrice(), PRICE_MISSING));
-            checks.add(failedCost("OUTPUT_COST", "输出成本", null, request.maxOutputPrice(), PRICE_MISSING));
+            String missing = String.format(PRICE_MISSING_FORMAT, model.getProvider(), model.getModel());
+            checks.add(failedCost("INPUT_COST", "输入成本", null, request.maxInputPrice(), missing));
+            checks.add(failedCost("OUTPUT_COST", "输出成本", null, request.maxOutputPrice(), missing));
             return;
         }
         checks.add(costCheck("INPUT_COST", "输入成本", price.getInputPrice(), request.maxInputPrice()));

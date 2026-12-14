@@ -199,10 +199,23 @@ async function handleCancel(row: BomJob) {
   }
 }
 
+const FAILED_STEP_LABELS: Record<string, string> = {
+  PARSING: '文件解析',
+  MATCHING_DET: '确定性匹配',
+  MATCHING_PARAM: 'AI 增强',
+  ASSEMBLING: '审核工作簿生成',
+}
+
+function failedStepLabel(step?: string): string {
+  return (step && FAILED_STEP_LABELS[step]) || '未知步骤'
+}
+
 async function handleRetry(row: BomJob) {
   try {
     await retryBomJob(row.jobUuid)
-    ElMessage.success('重试已提交')
+    ElMessage.success(row.status === 'FAILED'
+      ? `已恢复到【${failedStepLabel(row.failedStep)}】，请在智能体对话中回复"继续"`
+      : '重试已提交')
     await loadList()
   } catch {
     // request.ts 已提示
@@ -329,7 +342,19 @@ onMounted(loadList)
       <el-table-column prop="bomType" label="BOM类型" width="100" />
       <el-table-column label="状态" width="150">
         <template #default="{ row }">
-          <el-tag :type="(statusColorMap[row.status] || '') as any" size="small">{{ row.status }}</el-tag>
+          <el-tooltip
+            v-if="row.status === 'FAILED'"
+            placement="top" :show-after="200" max-width="420">
+            <template #content>
+              <div>失败步骤：{{ failedStepLabel(row.failedStep) }}</div>
+              <div v-if="row.errorMessage">原因：{{ row.errorMessage }}</div>
+              <div>{{ row.retryable ? `点击「重试」将从【${failedStepLabel(row.failedStep)}】继续，无需重新上传` : '该任务无法续跑，请新建任务' }}</div>
+            </template>
+            <el-tag :type="(statusColorMap[row.status] || '') as any" size="small">
+              {{ row.status }}（{{ failedStepLabel(row.failedStep) }}）
+            </el-tag>
+          </el-tooltip>
+          <el-tag v-else :type="(statusColorMap[row.status] || '') as any" size="small">{{ row.status }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="创建时间" width="170">
@@ -354,7 +379,7 @@ onMounted(loadList)
             v-if="row.status === 'COMPLETED'"
             size="small" type="success" :icon="Download" @click="handleDownloadFinal(row)">最终BOM</el-button>
           <el-button
-            v-if="['FAILED', 'PARSING', 'MAPPING', 'MATCHING_DET', 'MATCHING_PARAM', 'ADJUDICATING', 'ASSEMBLING'].includes(row.status)"
+            v-if="row.status === 'FAILED' ? row.retryable !== false : ['PARSING', 'MAPPING', 'MATCHING_DET', 'MATCHING_PARAM', 'ADJUDICATING', 'ASSEMBLING'].includes(row.status)"
             size="small" type="warning" @click="handleRetry(row)">重试</el-button>
           <el-button
             v-if="!['COMPLETED', 'FAILED', 'CANCELLED'].includes(row.status)"

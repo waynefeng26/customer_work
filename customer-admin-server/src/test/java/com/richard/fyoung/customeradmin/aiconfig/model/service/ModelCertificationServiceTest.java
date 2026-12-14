@@ -120,6 +120,8 @@ class ModelCertificationServiceTest {
         assertEquals(ModelCertificationStatus.FAILED.name(), result.getStatus());
         assertEquals(2, result.getFailedChecks());
         assertEquals("INPUT_COST", result.getFailureCode());
+        assertTrue(result.getFailureMessage().contains("厂商=openai"));
+        assertTrue(result.getFailureMessage().contains("模型=gpt-test"));
     }
 
     @Test

@@ -108,7 +108,8 @@ public class JobController {
             jobQueryService.retryJob(jobUuid);
             return BomResponse.ok();
         } catch (IllegalStateException e) {
-            return BomResponse.error(BomErrorCode.STATUS_CONFLICT);
+            // 带上具体原因（失败步骤不可续跑 / 超过重试上限等），前端直接展示
+            return BomResponse.error(BomErrorCode.STATUS_CONFLICT.getCode(), e.getMessage());
         } catch (IllegalArgumentException e) {
             return BomResponse.error(40401, e.getMessage());
         }

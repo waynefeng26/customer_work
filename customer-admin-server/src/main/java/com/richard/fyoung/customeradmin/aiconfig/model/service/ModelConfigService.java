@@ -301,6 +301,27 @@ public class ModelConfigService {
         AiModelConfig model = requireWritableModel(id);
         modelImpactService.requireAllowed(model, impactScope(model), "DELETE");
         modelConfigMapper.deleteById(id);
+        retireAssetIfOrphaned(model);
+    }
+
+    /**
+     * 删除部署后，若其资产已无任何存活部署引用，把资产置为 RETIRED，使其不再出现在「新建部署」的资产下拉里。
+     *
+     * <p>资产没有独立的删除入口，只会随首个部署一起登记；不随部署回收，部署删光后资产就成了
+     * 下拉里永远选不掉的孤儿。只回收部署同租户拥有的资产：default 共享资产可能被其他租户引用，
+     * 不能由某个租户的一次删除把它从共享目录里摘掉。</p>
+     */
+    private void retireAssetIfOrphaned(AiModelConfig deleted) {
+        Long assetId = deleted.getAssetId();
+        if (assetId == null) {
+            return;
+        }
+        // 逻辑删除由 @TableLogic 自动补 deleted=0，这里统计的就是存活部署。
+        Long alive = modelConfigMapper.selectCount(
+            new LambdaQueryWrapper<AiModelConfig>().eq(AiModelConfig::getAssetId, assetId));
+        if (alive == null || alive == 0L) {
+            modelAssetService.retireIfOwnedBy(assetId, deleted.getTenantId());
+        }
     }
 
     public ModelImpactVO impact(Long id, String action) {

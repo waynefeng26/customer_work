@@ -88,12 +88,17 @@ public class BomProperties {
     private boolean enableSupplementWriteback = false;
 
     /**
-     * MinIO 文件对外可访问的 URL 前缀。
+     * @deprecated 已不再使用：转换后的标准 Excel 改经匹配服务自带的 {@code /sys/common/upload} 上传，
+     * 返回的 URL 天然是匹配服务可访问的地址（见 {@code BomServiceClient#uploadTempFile}）。
+     * 保留仅为兼容既有环境变量 / 配置，后续可删除。
+     *
+     * <p>原说明：MinIO 文件对外可访问的 URL 前缀。
      * <p>匹配服务通过此 URL 前缀 + objectKey 下载 Agent 转换好的标准 Excel。
      * 格式：{@code http://{host}:{port}/{bucket}}，不带尾部斜杠。</p>
      * <p>默认值对齐共享 minio-server 的 S3 API 端口 9000（9001 是 Web 控制台，不能用于对象读写），
      * bucket 为 bom-files。</p>
      */
+    @Deprecated
     private String minioPublicUrl = "http://127.0.0.1:9000/bom-files";
 
     /**

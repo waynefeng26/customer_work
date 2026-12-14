@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.richard.fyoung.bom.agent.BomToolNames;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
+import com.richard.fyoung.bom.service.JobFailureService;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 import lombok.RequiredArgsConstructor;
@@ -50,6 +51,19 @@ public class BomJobStatusTool {
 
             if (job.getErrorMessage() != null) {
                 result.put("errorMessage", job.getErrorMessage());
+            }
+            if ("FAILED".equals(job.getStatus())) {
+                boolean retryable = JobFailureService.isRetryable(job);
+                result.put("failedStep", job.getFailedStep());
+                result.put("errorKind", job.getErrorKind());
+                result.put("retryCount", job.getRetryCount() == null ? 0 : job.getRetryCount());
+                result.put("retryable", retryable);
+                String tool = BomJobSteps.byFailedStep(job.getFailedStep())
+                    .map(BomJobSteps.Step::toolName).orElse(null);
+                result.put("nextAction", retryable && tool != null
+                    ? "任务失败于【" + job.getFailedStep() + "】，问题排除后直接调用 " + tool
+                        + "(jobId) 续跑；不要新建任务，也不要让用户重新上传文件。"
+                    : "该任务无法续跑，请向用户说明原因（见 errorMessage）并建议新建任务。");
             }
             if (job.getProgress() != null && !"{}".equals(job.getProgress())) {
                 result.put("progress", objectMapper.readValue(job.getProgress(), Map.class));

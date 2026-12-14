@@ -87,8 +87,8 @@ bom:
   per-job-llm-limit: 3
   step-timeout-minutes: 10
   llm-batch-timeout-minutes: 3
-  # MinIO 文件对外 URL 前缀（匹配服务通过此 URL 下载 Agent 转换后的标准 Excel）
-  # 注意：这里必须是 MinIO 的 S3 API 端口（共享 minio-server 为 9000），9001 是 Web 控制台，不能用于对象读写
+  # 【已弃用，不再被使用】转换后的标准 Excel 现经匹配服务自带的 /sys/common/upload 上传（见 BomServiceClient#uploadTempFile），
+  # URL 由匹配服务返回，天然可被它下载；此项仅为兼容既有配置保留，后续删除。
   minio-public-url: ${BOM_MINIO_PUBLIC_URL:http://127.0.0.1:9000/bom-files}
   minio-bucket: ${BOM_MINIO_BUCKET:bom-files}
   # 工具内部 LLM 配置（列映射推断、参数匹配等）

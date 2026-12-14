@@ -17,6 +17,15 @@ export interface BomJob {
   stats: string
   createdAt: string
   updatedAt: string
+  /** 失败原因（status=FAILED 时有值） */
+  errorMessage?: string
+  /** 失败所处步骤：PARSING / MATCHING_DET / MATCHING_PARAM / ASSEMBLING */
+  failedStep?: string
+  /** 失败类型：RETRYABLE（可直接重试）/ NEEDS_FIX（需先修复）/ FATAL（不可续跑） */
+  errorKind?: string
+  retryCount?: number
+  /** 当前能否从失败步骤续跑 */
+  retryable?: boolean
 }
 
 export interface BomJobPage {

@@ -10,6 +10,7 @@ import com.richard.fyoung.bom.enhance.CrossValidator;
 import com.richard.fyoung.bom.enhance.Level0HistoryMatcher;
 import com.richard.fyoung.bom.enhance.Level4ParamMatcher;
 import com.richard.fyoung.bom.enhance.RiskGrader;
+import com.richard.fyoung.bom.service.JobFailureService;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.bom.mapper.BomMatchResultMapper;
 import io.agentscope.core.tool.Tool;
@@ -44,12 +45,14 @@ public class BomAiEnhancementTool {
     private final BomMatchResultMapper resultMapper;
     private final BomProperties bomProperties;
     private final ObjectMapper objectMapper;
+    private final JobFailureService failureService;
 
     @Tool(name = BomToolNames.RUN_AI_ENHANCEMENT, description = "对未匹配行执行 AI 增强全流程。"
         + "内部按固定顺序完成 4 个阶段：Level 0 历史确认复用 → Level 4 参数匹配（Jev 分类 + 参数抽取）→ "
         + "交叉校验（已匹配行的参数一致性检查）→ 风险分级（逐行标注 GREEN/YELLOW/ORANGE/RED/GRAY）。"
         + "返回增强统计，包含各阶段命中数和最终风险分布。"
-        + "此工具仅在确定性匹配有未匹配行时调用。")
+        + "此工具仅在确定性匹配有未匹配行时调用。"
+        + "若上次执行失败（任务状态 FAILED、failedStep=MATCHING_PARAM），问题排除后直接再次调用本工具即可续跑，只会处理仍未匹配的行。")
     public String runAiEnhancement(
             @ToolParam(name = "jobId", description = "BOM 转换任务 ID") Long jobId) {
 
@@ -58,7 +61,7 @@ public class BomAiEnhancementTool {
             return errorResult("任务不存在: " + jobId);
         }
 
-        String preconditionError = ToolPreconditions.check(BomToolNames.RUN_AI_ENHANCEMENT, job);
+        String preconditionError = failureService.enter(job, BomToolNames.RUN_AI_ENHANCEMENT);
         if (preconditionError != null) {
             return errorResult(preconditionError);
         }
@@ -154,7 +157,8 @@ public class BomAiEnhancementTool {
 
         } catch (Exception e) {
             log.error("runAiEnhancement failed for job {}", job.getJobUuid(), e);
-            return errorResult("AI 增强失败: " + e.getMessage());
+            return failureService.fail(job, "MATCHING_PARAM", JobFailureService.classify(e),
+                "AI 增强失败: " + e.getMessage(), false);
         }
     }
 

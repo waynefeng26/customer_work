@@ -49,7 +49,7 @@ class BomServiceClientWireMockTest {
     void createCustomerBom_success() {
         wireMock.stubFor(post(urlEqualTo("/bmcustomerbom/bmCustomerBom/add"))
             .willReturn(okJson("""
-                {"success": true, "message": "操作成功", "result": "bom-id-12345"}
+                {"success": true, "message": "添加成功！", "result": "添加成功！"}
                 """)));
 
         CreateBomRequest request = CreateBomRequest.builder()
@@ -59,12 +59,82 @@ class BomServiceClientWireMockTest {
             .dept("2")
             .build();
 
+        // jeecg 的 add 不返回记录 ID（result 只是提示语）：返回值必须是我们预分配的 id，且随请求体发出
         String bomId = client.createCustomerBom(request);
-        assertEquals("bom-id-12345", bomId);
+        assertTrue(bomId.matches("[0-9a-f]{32}"), "预分配的 id 应为 32 位 UUID: " + bomId);
+        assertEquals(bomId, request.getId());
 
         wireMock.verify(postRequestedFor(urlEqualTo("/bmcustomerbom/bmCustomerBom/add"))
             .withRequestBody(containing("CUST001"))
-            .withRequestBody(containing("PROJ001")));
+            .withRequestBody(containing("PROJ001"))
+            .withRequestBody(matchingJsonPath("$.id", equalTo(bomId))));
+    }
+
+    @Test
+    void createCustomerBom_keepsCallerAssignedId() {
+        wireMock.stubFor(post(urlEqualTo("/bmcustomerbom/bmCustomerBom/add"))
+            .willReturn(okJson("{\"success\": true, \"result\": \"添加成功！\"}")));
+
+        String bomId = client.createCustomerBom(CreateBomRequest.builder().id("my-id-1").custId("C").build());
+        assertEquals("my-id-1", bomId);
+        wireMock.verify(postRequestedFor(urlEqualTo("/bmcustomerbom/bmCustomerBom/add"))
+            .withRequestBody(matchingJsonPath("$.id", equalTo("my-id-1"))));
+    }
+
+    // ===================== uploadTempFile =====================
+
+    @Test
+    void uploadTempFile_returnsUrlFromMessage_andSendsMultipart() {
+        wireMock.stubFor(post(urlPathEqualTo("/sys/common/upload"))
+            .withQueryParam("biz", equalTo("temp"))
+            .willReturn(okJson("""
+                {"success": true, "message": "http://10.16.9.97/hip-bucket/temp/a_1796.xlsx", "code": 200}
+                """)));
+
+        String url = client.uploadTempFile("a.xlsx", new byte[] {1, 2, 3});
+        assertEquals("http://10.16.9.97/hip-bucket/temp/a_1796.xlsx", url);
+
+        wireMock.verify(postRequestedFor(urlPathEqualTo("/sys/common/upload"))
+            .withHeader("Content-Type", containing("multipart/form-data"))
+            .withRequestBody(containing("name=\"file\""))
+            .withRequestBody(containing("filename=\"a.xlsx\"")));
+    }
+
+    @Test
+    void uploadTempFile_failureMessage_throws() {
+        wireMock.stubFor(post(urlPathEqualTo("/sys/common/upload"))
+            .willReturn(okJson("{\"success\": false, \"message\": \"上传失败！\"}")));
+
+        BomServiceException ex = assertThrows(BomServiceException.class,
+            () -> client.uploadTempFile("a.xlsx", new byte[] {1}));
+        assertTrue(ex.getMessage().contains("上传失败"));
+    }
+
+    @Test
+    void uploadTempFile_nonHttpMessage_throws() {
+        wireMock.stubFor(post(urlPathEqualTo("/sys/common/upload"))
+            .willReturn(okJson("{\"success\": true, \"message\": \"temp/a.xlsx\"}")));
+
+        assertThrows(BomServiceException.class, () -> client.uploadTempFile("a.xlsx", new byte[] {1}));
+    }
+
+    // ===================== findConvertStatus =====================
+
+    @Test
+    void findConvertStatus_notFound_returnsEmpty() {
+        wireMock.stubFor(get(urlPathEqualTo("/bmcustomerbom/bmCustomerBom/queryById"))
+            .willReturn(okJson("{\"success\": false, \"message\": \"未找到对应数据\", \"result\": null}")));
+
+        assertTrue(client.findConvertStatus("nope").isEmpty());
+    }
+
+    @Test
+    void findConvertStatus_found_returnsStatus() {
+        wireMock.stubFor(get(urlPathEqualTo("/bmcustomerbom/bmCustomerBom/queryById"))
+            .willReturn(okJson("{\"success\": true, \"result\": {\"id\": \"b1\", \"transformHrtBom\": 1}}")));
+
+        BomStatusResponse resp = client.findConvertStatus("b1").orElseThrow();
+        assertEquals(1, resp.getTransformHrtBom());
     }
 
     @Test
@@ -85,7 +155,7 @@ class BomServiceClientWireMockTest {
         wireMock.verify(postRequestedFor(urlEqualTo("/bmcustomerbom/bmCustomerBom/add"))
             .withHeader("X-Access-Token", equalTo("test-token"))
             .withHeader("Content-Type", containing("application/json"))
-            .withRequestBody(matchingJsonPath("$.id", equalTo("")))
+            .withRequestBody(matchingJsonPath("$.id", matching("[0-9a-f]{32}")))
             .withRequestBody(matchingJsonPath("$.importNo", equalTo("")))
             .withRequestBody(matchingJsonPath("$.coordinatePath", equalTo("")))
             .withRequestBody(matchingJsonPath("$.transformTemplateId",

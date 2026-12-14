@@ -85,6 +85,15 @@ public class BomJobDO {
     /** 失败原因 */
     private String errorMessage;
 
+    /** 失败所处步骤（PARSING / MATCHING_DET / MATCHING_PARAM / ASSEMBLING），续跑时据此恢复入口状态 */
+    private String failedStep;
+
+    /** 失败类型：RETRYABLE / NEEDS_FIX / FATAL（见 ErrorKind） */
+    private String errorKind;
+
+    /** 失败后已续跑次数 */
+    private Integer retryCount;
+
     /** 审核工作簿文件 ID（关联 bom_file.id） */
     private Long reviewFileId;
 

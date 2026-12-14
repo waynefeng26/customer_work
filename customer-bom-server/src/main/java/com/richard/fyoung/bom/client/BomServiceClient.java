@@ -51,12 +51,20 @@ public class BomServiceClient {
     /**
      * 触发 BOM 转换匹配（单接口完成全流程）。
      * 对应：POST /bmcustomerbom/bmCustomerBom/add
+     *
+     * <p>该接口只返回 {@code Result.OK("添加成功！")}，<b>不返回记录 ID</b>；而实体主键是 ASSIGN_UUID，
+     * 仅在 id 为空时由服务端生成。因此由调用方预先分配 id（未指定时这里生成 32 位 UUID），
+     * 返回值就是这个 id——既能用于后续轮询，也让「添加超时、不确定是否成功」时可凭 id 查询核实。</p>
+     *
      * @return BOM 记录 ID（用于后续轮询）
      */
     @SuppressWarnings("unchecked")
     public String createCustomerBom(CreateBomRequest request) {
         if (request.getTransformTemplateId() == null) {
             request.setTransformTemplateId(bomProperties.getTransformTemplateId());
+        }
+        if (request.getId() == null || request.getId().isBlank()) {
+            request.setId(newBomId());
         }
         try {
             ResponseEntity<Map> response = restTemplate.exchange(
@@ -75,8 +83,7 @@ public class BomServiceClient {
                     "createCustomerBom failed: " + body.getOrDefault("message", "unknown"),
                     200, body.toString());
             }
-            Object result = body.get("result");
-            String bomId = result != null ? String.valueOf(result) : "";
+            String bomId = request.getId();
             log.info("createCustomerBom success: bomId={}", bomId);
             return bomId;
         } catch (HttpClientErrorException | HttpServerErrorException e) {
@@ -85,7 +92,78 @@ public class BomServiceClient {
         }
     }
 
+    /** 生成与 jeecg ASSIGN_UUID 同形态的记录 ID（32 位无连字符）。 */
+    public static String newBomId() {
+        return java.util.UUID.randomUUID().toString().replace("-", "");
+    }
+
+    // ==================== 文件上传 ====================
+
+    /**
+     * 经 jeecg 自带上传接口把文件传到匹配服务可直接读取的存储，返回可访问 URL。
+     * 对应：POST /sys/common/upload?biz=temp（multipart，字段名 file）
+     *
+     * <p>匹配服务用裸 {@code new URL(importFilePath).openStream()} 下载文件，要求地址能被它所在机器匿名访问。
+     * 走它自己的上传接口，返回的就是它自己的 MinIO 网关地址，无需我们的 MinIO 对其可达，也无需配置 bucket 权限。
+     * jeecg 会在文件名后追加时间戳，同名重复上传不会覆盖。</p>
+     *
+     * @param fileName 文件名（含扩展名）
+     */
+    @SuppressWarnings("unchecked")
+    public String uploadTempFile(String fileName, byte[] data) {
+        org.springframework.util.LinkedMultiValueMap<String, Object> form =
+            new org.springframework.util.LinkedMultiValueMap<>();
+        form.add("file", new org.springframework.core.io.ByteArrayResource(data) {
+            @Override
+            public String getFilename() {
+                return fileName;
+            }
+        });
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(
+                "/sys/common/upload?biz=temp", HttpMethod.POST, new HttpEntity<>(form, headers), Map.class);
+            Map<String, Object> body = response.getBody();
+            if (body == null) {
+                throw new BomServiceException("uploadTempFile: empty response body", 200, null);
+            }
+            Object message = body.get("message");
+            String url = message == null ? "" : String.valueOf(message);
+            if (!Boolean.TRUE.equals(body.get("success")) || !url.startsWith("http")) {
+                throw new BomServiceException("uploadTempFile failed: " + (url.isBlank() ? "unknown" : url),
+                    200, body.toString());
+            }
+            log.info("uploadTempFile success: {} ({} bytes) -> {}", fileName, data.length, url);
+            return url;
+        } catch (HttpClientErrorException | HttpServerErrorException e) {
+            throw new BomServiceException("uploadTempFile failed: " + e.getStatusCode(),
+                e.getStatusCode().value(), e.getResponseBodyAsString());
+        }
+    }
+
     // ==================== 状态查询 ====================
+
+    /**
+     * 按 id 查询转换记录，不存在时返回空（queryById 对不存在的 id 返回 success=false, result=null）。
+     * 用于续跑时核实上一次「添加」是否真的落库。
+     */
+    @SuppressWarnings("unchecked")
+    public java.util.Optional<BomStatusResponse> findConvertStatus(String bomId) {
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(
+                "/bmcustomerbom/bmCustomerBom/queryById?id={bomId}",
+                HttpMethod.GET, null, Map.class, bomId);
+            Map<String, Object> body = response.getBody();
+            if (body == null || body.get("result") == null) {
+                return java.util.Optional.empty();
+            }
+            return java.util.Optional.of(parseBomStatusFromResult(body));
+        } catch (HttpClientErrorException | HttpServerErrorException e) {
+            throw new BomServiceException("findConvertStatus failed: " + e.getStatusCode(),
+                e.getStatusCode().value(), e.getResponseBodyAsString());
+        }
+    }
 
     /**
      * 查询转换状态。
@@ -176,7 +254,8 @@ public class BomServiceClient {
     private BomStatusResponse parseBomStatusFromResult(Map<String, Object> body) {
         Object result = body.get("result");
         if (result == null) {
-            throw new BomServiceException("getConvertStatus: result is null", 200, body.toString());
+            throw new BomServiceException("匹配服务未找到转换记录（queryById 无结果）: " + body.get("message"),
+                200, body.toString());
         }
         return objectMapper.convertValue(result, BomStatusResponse.class);
     }

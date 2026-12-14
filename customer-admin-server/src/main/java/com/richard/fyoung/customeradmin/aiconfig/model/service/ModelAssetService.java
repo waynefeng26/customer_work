@@ -79,6 +79,24 @@ public class ModelAssetService {
         return assets.stream().map(this::toOption).toList();
     }
 
+    /** 把归属 {@code ownerTenant} 的资产置为 RETIRED；不存在、非本租户或已退役时不做任何事。 */
+    public void retireIfOwnedBy(Long assetId, String ownerTenant) {
+        if (assetId == null || ownerTenant == null) {
+            return;
+        }
+        CrossTenantOperations.run(() -> {
+            AiModelAsset asset = assetMapper.selectOne(new QueryWrapper<AiModelAsset>().eq("id", assetId));
+            if (asset == null || !ownerTenant.equals(asset.getTenantId())
+                || ModelAssetLifecycle.RETIRED.name().equals(asset.getLifecycleStatus())) {
+                return;
+            }
+            AiModelAsset update = new AiModelAsset();
+            update.setId(assetId);
+            update.setLifecycleStatus(ModelAssetLifecycle.RETIRED.name());
+            assetMapper.updateById(update);
+        });
+    }
+
     public Map<Long, AiModelAsset> findByModels(Collection<AiModelConfig> models) {
         if (CollectionUtils.isEmpty(models)) {
             return Collections.emptyMap();

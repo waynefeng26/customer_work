@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -54,6 +55,35 @@ class ModelAssetServiceTest {
         verify(mapper).selectList(wrapper.capture());
         String sql = wrapper.getValue().getSqlSegment();
         assertFalse(sql.contains("tenant_id"), sql);
+    }
+
+    @Test
+    void retireIfOwnedBy_shouldRetireOrphanAssetOwnedByTenant() {
+        AiModelAssetMapper mapper = mock(AiModelAssetMapper.class);
+        AiModelAsset owned = asset(1L, TenantContext.DEFAULT);
+        owned.setLifecycleStatus("ACTIVE");
+        when(mapper.selectOne(any(QueryWrapper.class))).thenReturn(owned);
+        ModelAssetService service = new ModelAssetService(mapper);
+
+        service.retireIfOwnedBy(1L, TenantContext.DEFAULT);
+
+        ArgumentCaptor<AiModelAsset> update = ArgumentCaptor.forClass(AiModelAsset.class);
+        verify(mapper).updateById(update.capture());
+        assertEquals(1L, update.getValue().getId());
+        assertEquals("RETIRED", update.getValue().getLifecycleStatus());
+    }
+
+    @Test
+    void retireIfOwnedBy_shouldNotTouchSharedAssetOwnedByAnotherTenant() {
+        AiModelAssetMapper mapper = mock(AiModelAssetMapper.class);
+        AiModelAsset shared = asset(2L, TenantContext.DEFAULT);
+        shared.setLifecycleStatus("ACTIVE");
+        when(mapper.selectOne(any(QueryWrapper.class))).thenReturn(shared);
+        ModelAssetService service = new ModelAssetService(mapper);
+
+        service.retireIfOwnedBy(2L, "tenant-a");
+
+        verify(mapper, never()).updateById(any(AiModelAsset.class));
     }
 
     private AiModelAsset asset(Long id, String tenantId) {

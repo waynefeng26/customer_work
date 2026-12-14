@@ -1,7 +1,6 @@
 package com.richard.fyoung.bom.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -27,6 +26,7 @@ public class JobQueryService {
     private final BomJobMapper jobMapper;
     private final BomMatchResultMapper resultMapper;
     private final ObjectMapper objectMapper;
+    private final JobFailureService failureService;
 
     public Page<JobDetailResponse> listJobs(int page, int pageSize) {
         Page<BomJobDO> dbPage = jobMapper.selectPage(
@@ -73,22 +73,14 @@ public class JobQueryService {
     }
 
     /**
-     * 重试任务：重置状态为 CREATED。
+     * 重试失败任务：恢复到失败步骤的入口状态（而非从头开始），随后由智能体再次调用对应工具续跑。
      *
-     * <p>平台化后 Agent 在 admin-server 侧运行，重试只需将状态重置，
-     * 用户在工作台发起新的对话即可。</p>
+     * <p>平台化后 Agent 在 admin-server 侧运行，重试只恢复任务状态，用户在工作台对话里说"继续"即可。
+     * 旧版本失败（无失败位置记录）的任务保持原语义：重置到 CREATED。</p>
      */
     public void retryJob(String jobUuid) {
         BomJobDO job = findJob(jobUuid);
-        if (!"FAILED".equals(job.getStatus())) {
-            throw new IllegalStateException("只有失败的任务可以重试，当前状态: " + job.getStatus());
-        }
-        jobMapper.update(null, new LambdaUpdateWrapper<BomJobDO>()
-            .eq(BomJobDO::getId, job.getId())
-            .set(BomJobDO::getStatus, "CREATED")
-            .set(BomJobDO::getErrorMessage, null)
-            .set(BomJobDO::getUpdatedAt, LocalDateTime.now()));
-        log.info("job {} retry: status reset to CREATED", jobUuid);
+        failureService.resumeForRetry(job);
     }
 
     private JobDetailResponse toResponse(BomJobDO job) {
@@ -104,6 +96,11 @@ public class JobQueryService {
         resp.setOptions(options.toMap());
         resp.setCreatedAt(job.getCreatedAt());
         resp.setUpdatedAt(job.getUpdatedAt());
+        resp.setErrorMessage(job.getErrorMessage());
+        resp.setFailedStep(job.getFailedStep());
+        resp.setErrorKind(job.getErrorKind());
+        resp.setRetryCount(job.getRetryCount());
+        resp.setRetryable(JobFailureService.isRetryable(job));
         try {
             if (job.getProgress() != null) {
                 resp.setProgress(objectMapper.readValue(job.getProgress(), new TypeReference<>() {}));

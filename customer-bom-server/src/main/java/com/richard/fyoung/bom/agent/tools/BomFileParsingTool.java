@@ -9,6 +9,8 @@ import com.richard.fyoung.bom.convert.ExcelParseResult;
 import com.richard.fyoung.bom.domain.entity.BomColumnProfileDO;
 import com.richard.fyoung.bom.domain.entity.BomFileDO;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
+import com.richard.fyoung.bom.domain.enums.ErrorKind;
+import com.richard.fyoung.bom.service.JobFailureService;
 import com.richard.fyoung.bom.mapper.BomColumnProfileMapper;
 import com.richard.fyoung.bom.mapper.BomFileMapper;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
@@ -41,12 +43,15 @@ public class BomFileParsingTool {
     /** 自动确认的置信度下限，与 MappingStepHandler 保持一致 */
     private static final double AUTO_CONFIRM_THRESHOLD = 0.9;
 
+    private static final String PARSE_FAILED_STEP = "PARSING";
+
     private final ExcelConvertService excelConvertService;
     private final BomJobMapper jobMapper;
     private final BomFileMapper fileMapper;
     private final BomColumnProfileMapper profileMapper;
     private final ObjectMapper objectMapper;
     private final AttachmentFileStorage fileStorage;
+    private final JobFailureService failureService;
 
     @Tool(name = BomToolNames.PARSE_BOM_FILE, description = "解析客户上传的 BOM Excel 文件并推断列映射。"
         + "内部完成：读取 Excel → 解析 sheet 和表头候选 → 推断列映射（标准模板精确匹配 / 客户历史模板 / AI 推断）。"
@@ -59,7 +64,7 @@ public class BomFileParsingTool {
             return errorResult("任务不存在: " + jobId);
         }
 
-        String preconditionError = ToolPreconditions.check(BomToolNames.PARSE_BOM_FILE, job);
+        String preconditionError = failureService.enter(job, BomToolNames.PARSE_BOM_FILE);
         if (preconditionError != null) {
             return errorResult(preconditionError);
         }
@@ -67,7 +72,7 @@ public class BomFileParsingTool {
         try {
             BomFileDO file = fileMapper.selectById(job.getSourceFileId());
             if (file == null) {
-                return errorResult("源文件记录不存在");
+                return failureService.fail(job, PARSE_FAILED_STEP, ErrorKind.FATAL, "源文件记录不存在", false);
             }
 
             byte[] fileBytes = fileStorage.read(file.getStoragePath());
@@ -150,7 +155,8 @@ public class BomFileParsingTool {
 
         } catch (Exception e) {
             log.error("parseBomFile failed for job {}", job.getJobUuid(), e);
-            return errorResult("文件解析失败: " + e.getMessage());
+            return failureService.fail(job, PARSE_FAILED_STEP, JobFailureService.classify(e),
+                "文件解析失败: " + e.getMessage(), false);
         }
     }
 

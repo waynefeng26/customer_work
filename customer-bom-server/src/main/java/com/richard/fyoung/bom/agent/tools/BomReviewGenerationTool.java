@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.richard.fyoung.bom.agent.BomToolNames;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.domain.entity.BomMatchResultDO;
+import com.richard.fyoung.bom.service.JobFailureService;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
 import com.richard.fyoung.bom.mapper.BomMatchResultMapper;
 import com.richard.fyoung.bom.review.ReviewWorkbookExporter;
@@ -34,12 +35,14 @@ public class BomReviewGenerationTool {
     private final BomMatchResultMapper resultMapper;
     private final AttachmentFileStorage fileStorage;
     private final ObjectMapper objectMapper;
+    private final JobFailureService failureService;
 
     @Tool(name = BomToolNames.GENERATE_REVIEW_WORKBOOK, description = "生成审核工作簿 Excel 文件。"
         + "内部完成：加载所有匹配结果行 → 按源文件行号排序 → 生成带颜色标注的审核 Excel "
         + "（BOM 明细 / 汇总 / 候选对照 / 转换日志 Sheet）→ 上传到 MinIO。"
         + "返回审核文件下载标识和汇总统计。"
-        + "此工具在确定性匹配（和可选的 AI 增强）完成后调用。")
+        + "此工具在确定性匹配（和可选的 AI 增强）完成后调用。"
+        + "若上次执行失败（任务状态 FAILED、failedStep=ASSEMBLING），问题排除后直接再次调用本工具即可续跑。")
     public String generateReviewWorkbook(
             @ToolParam(name = "jobId", description = "BOM 转换任务 ID") Long jobId) {
 
@@ -48,7 +51,7 @@ public class BomReviewGenerationTool {
             return errorResult("任务不存在: " + jobId);
         }
 
-        String preconditionError = ToolPreconditions.check(BomToolNames.GENERATE_REVIEW_WORKBOOK, job);
+        String preconditionError = failureService.enter(job, BomToolNames.GENERATE_REVIEW_WORKBOOK);
         if (preconditionError != null) {
             return errorResult(preconditionError);
         }
@@ -107,7 +110,8 @@ public class BomReviewGenerationTool {
 
         } catch (Exception e) {
             log.error("generateReviewWorkbook failed for job {}", job.getJobUuid(), e);
-            return errorResult("审核工作簿生成失败: " + e.getMessage());
+            return failureService.fail(job, "ASSEMBLING", JobFailureService.classify(e),
+                "审核工作簿生成失败: " + e.getMessage(), false);
         }
     }
 
