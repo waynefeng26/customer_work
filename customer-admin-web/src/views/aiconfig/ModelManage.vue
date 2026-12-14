@@ -185,6 +185,13 @@ const providerPresets: ProviderPreset[] = [
     modelPlaceholder: '如 gpt-4o-mini',
   },
   {
+    // 推理模型要「推理 + 工具调用」同时可用时选它：Chat Completions 上上游会 400
+    value: 'openai-responses',
+    label: 'OpenAI Responses（推理 + 工具）',
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    modelPlaceholder: '如 gpt-5.2',
+  },
+  {
     value: 'dashscope',
     label: '百炼 DashScope',
     defaultBaseUrl: 'https://dashscope.aliyuncs.com',

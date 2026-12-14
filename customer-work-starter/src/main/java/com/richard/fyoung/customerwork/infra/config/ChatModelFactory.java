@@ -9,6 +9,7 @@ import io.agentscope.extensions.model.openai.dto.OpenAIMessage;
 import io.agentscope.extensions.model.openai.dto.OpenAIRequest;
 import io.agentscope.extensions.model.openai.dto.OpenAIResponse;
 import com.richard.fyoung.customerwork.core.constant.ModelProviders;
+import com.richard.fyoung.customerwork.core.model.responses.OpenAIResponsesChatModel;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.Model;
 import io.agentscope.extensions.model.anthropic.AnthropicChatModel;
@@ -92,6 +93,18 @@ public final class ChatModelFactory {
                     contextWindowSize, new MiniMaxFormatter(), ModelProviders.DefaultBaseUrls.MINIMAX);
             case ModelProviders.OPENAI: {
                 OpenAIChatModel.Builder b = OpenAIChatModel.builder()
+                    .apiKey(apiKey).modelName(modelName).stream(stream).generateOptions(options);
+                if (declaredWindow) {
+                    b.contextWindowSize(contextWindowSize);
+                }
+                if (StringUtils.hasText(baseUrl)) {
+                    b.baseUrl(baseUrl);
+                }
+                return b.build();
+            }
+            case ModelProviders.OPENAI_RESPONSES: {
+                // 自研 Responses 协议模型：推理模型要「推理 + 函数工具」只能走 /v1/responses
+                OpenAIResponsesChatModel.Builder b = OpenAIResponsesChatModel.builder()
                     .apiKey(apiKey).modelName(modelName).stream(stream).generateOptions(options);
                 if (declaredWindow) {
                     b.contextWindowSize(contextWindowSize);

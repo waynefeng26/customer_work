@@ -267,10 +267,13 @@ public class AgentScopeModelCertificationProbe implements ModelCertificationProb
             ToolSchema tool = ToolSchema.builder()
                 .name(TOOL_NAME)
                 .description("回显认证值")
+                // strict=true 的函数 schema 必须声明 additionalProperties:false。Chat Completions 对此宽容，
+                // Responses 协议会直接 400（invalid_function_parameters），所以探针的 schema 要自己合规
                 .parameters(Map.of(
                     "type", "object",
                     "properties", Map.of("value", Map.of("type", "string")),
-                    "required", List.of("value")))
+                    "required", List.of("value"),
+                    "additionalProperties", false))
                 .strict(true)
                 .build();
             Msg prompt = Msg.builder().role(MsgRole.USER)

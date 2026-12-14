@@ -18,6 +18,16 @@ public final class ModelProviders {
     /** OpenAI 及其兼容协议端点。 */
     public static final String OPENAI = "openai";
 
+    /**
+     * OpenAI <b>Responses API</b>（{@code /v1/responses}）。
+     *
+     * <p>与 {@link #OPENAI}（Chat Completions）的区别：新一代推理模型在 Chat Completions 上不允许
+     * 同时开推理和函数工具（400），要「既推理又调工具」只能走 Responses。
+     * 注意：单价按 {@code (provider, model)} 精确匹配，部署切到本协议后，计费管理里的单价要用
+     * {@code openai-responses} 作为厂商重新登记一条。</p>
+     */
+    public static final String OPENAI_RESPONSES = "openai-responses";
+
     /** Anthropic 原生 Messages 协议。 */
     public static final String ANTHROPIC = "anthropic";
 
@@ -60,7 +70,7 @@ public final class ModelProviders {
      * （常量清单 / 工厂 switch / admin 枚举）。新增厂商只需改这里再补工厂分支。</p>
      */
     public static final java.util.Set<String> SUPPORTED = java.util.Set.of(
-        DASHSCOPE, OPENAI, ANTHROPIC, GEMINI, OLLAMA, GLM, DEEPSEEK, KIMI, MINIMAX);
+        DASHSCOPE, OPENAI, OPENAI_RESPONSES, ANTHROPIC, GEMINI, OLLAMA, GLM, DEEPSEEK, KIMI, MINIMAX);
 
     /**
      * 本地/私有化部署的厂商：跑在自己机房里，<b>没有 API Key</b>。

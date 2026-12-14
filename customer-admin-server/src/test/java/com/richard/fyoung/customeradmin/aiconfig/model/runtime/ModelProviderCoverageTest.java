@@ -79,7 +79,8 @@ class ModelProviderCoverageTest {
             if (ModelProviders.DASHSCOPE.equals(code)) {
                 continue;
             }
-            if (!handled.contains(code.toUpperCase())) {
+            // 常量名用下划线（OPENAI_RESPONSES），编码值带连字符（openai-responses）
+            if (!handled.contains(code.toUpperCase().replace('-', '_'))) {
                 missing.add(code);
             }
         }

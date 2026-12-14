@@ -38,6 +38,24 @@ class ChatModelProberTest {
     }
 
     @Test
+    void probeOpenAiResponsesShouldHitResponsesEndpointAndRequireOutputArray() {
+        AtomicReference<Request> captured = new AtomicReference<>();
+        ChatModelProber.ProbeResult ok = prober(200,
+            "{\"object\":\"response\",\"status\":\"incomplete\",\"output\":[]}", captured)
+            .probe("openai-responses", PUBLIC_BASE_URL + "/v1", "sk-resp", "gpt-6-luna");
+
+        assertTrue(ok.success(), "推理模型把 16 token 花光返回 incomplete 也算连通");
+        assertTrue(captured.get().url().encodedPath().endsWith("/v1/responses"));
+        assertEquals("Bearer sk-resp", captured.get().header("Authorization"));
+
+        // 把 chat 形态的响应当成 Responses 成功，会让配错协议的部署虚过连通性
+        ChatModelProber.ProbeResult wrongShape = prober(200,
+            "{\"choices\":[{\"message\":{\"content\":\"hi\"}}]}", null)
+            .probe("openai-responses", PUBLIC_BASE_URL + "/v1", "sk-resp", "gpt-6-luna");
+        assertFalse(wrongShape.success());
+    }
+
+    @Test
     void probeDashScopeShouldUseNativeEndpoint() {
         AtomicReference<Request> captured = new AtomicReference<>();
         ChatModelProber.ProbeResult result = prober(200,

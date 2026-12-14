@@ -791,6 +791,27 @@ mvn -gs scripts/settings-central-direct.xml -s scripts/settings-central-direct.x
   `usage.inputTokens` 作证据。`AdminModelFactoryTest` 里那条
   `buildModel_withoutDeclaredWindow_leavesThirdPartyModelWindowUnknown` 专门钉住「框架对 glm-5.2 推断为 0」
   这个前提，框架哪天扩了推断表它会红，那是提醒不是故障。
+- **`openai-responses` 协议（推理 + 工具调用要同时可用时选它）**：部分上游网关（Higress `ai-proxy` 等）
+  在 `chat/completions` 上开着推理时会拒绝函数工具（400），而 `/v1/responses` 两者可共存。
+  实现在 starter 的 `core.model.responses`（`OpenAIResponsesChatModel` + 请求/响应映射），
+  厂商编码 `ModelProviders.OPENAI_RESPONSES`。接入点与其它厂商一样只有一份清单
+  （`ModelProviders.SUPPORTED` / admin `ModelProvider` / `ChatModelFactory` switch / 前端 `ModelManage.vue`
+  的 `providerPresets`），由 `ModelProviderCoverageTest` 守门。四条踩过的坑：
+  ① **`provider` 与 `protocol_adapter` 必须同值**：智能体运行时建模（`AdminAgentInstanceFactory`）取 `provider`，
+  上线认证、健康检查取 `protocol_adapter`（为空才回退 `provider`），页面保存时
+  `ModelConfigService.fillFromRequest` 两个字段一起写。**直接改库只改一个，两条链路就走不同协议**——
+  只改 `provider` 时认证仍按 chat/completions 报「工具调用能力检查失败」，而智能体实际已走 Responses，
+  认证结论与运行时对不上。改库时两个字段一起改；
+  ② **价格按（协议编码，模型名）精确匹配**：部署换成 `openai-responses` 后，原 `openai` 下的价格不再命中，
+  要在 `openai-responses` 下另建一条，否则认证报「未找到生效模型单价」；
+  ③ **不发 `temperature` / `top_p`**（网关实测 400，而项目默认生成参数总带 temperature），
+  需要时经 `additionalBodyParams` 显式注入；永远 `store=false`，每轮带完整历史，不依赖上游会话；
+  ④ **`max_output_tokens` 下限 16**，映射层会把更小的值抬到 16（认证的上下文窗口实测只给 8）；
+  `strict=true` 的函数 schema 必须带 `additionalProperties:false`，否则 400。
+  认证探针把所有异常吞成固定提示（如「工具调用能力检查失败」「上下文窗口实测请求失败」），
+  **看到这类提示别猜，先用真实密钥直接调一次端点看 HTTP 状态与响应体**——前两次排查都是这样定位到上游 400 的。
+  `OpenAIResponsesLiveSmokeTest` 是环境变量门控的真实网关冒烟（`RESPONSES_LIVE_KEY/BASE_URL/MODEL`），
+  默认跳过，改这个协议后手动跑一次。
 - **改动"某条链路的能力"时，先列出全部同类链路再动手**。当前共 7 条：
   `chat()` / `chatStream()` / WS `/ws/user` / `/consult` 多 Agent / admin 工作台 / customer-channel / Harness。
   只在一条上验证通过 ≠ 修好了——前六次复发都是这么来的。

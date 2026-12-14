@@ -26,6 +26,11 @@ public enum ModelProvider {
 
     /** OpenAI 及所有 OpenAI 兼容端点（默认厂商）。 */
     OPENAI(ModelProviders.OPENAI, ModelContextWindows.OPENAI),
+    /**
+     * OpenAI Responses 协议（{@code /v1/responses}）：推理模型要「推理 + 函数工具」同时可用只能走它。
+     * 窗口推断沿用 OpenAI 表。
+     */
+    OPENAI_RESPONSES(ModelProviders.OPENAI_RESPONSES, ModelContextWindows.OPENAI),
     /** 阿里云百炼 DashScope 原生协议（通义千问）。 */
     DASHSCOPE(ModelProviders.DASHSCOPE, ModelContextWindows.DASHSCOPE),
     /** Anthropic Claude 原生协议。 */

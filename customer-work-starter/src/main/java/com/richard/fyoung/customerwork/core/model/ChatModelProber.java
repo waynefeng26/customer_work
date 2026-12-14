@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.richard.fyoung.customerwork.core.constant.HttpAuthConstants;
 import com.richard.fyoung.customerwork.core.constant.ModelProviders;
+import com.richard.fyoung.customerwork.core.model.responses.OpenAIResponsesChatModel;
 import com.richard.fyoung.customerwork.safety.security.ModelEndpointPolicy;
 import okhttp3.Interceptor;
 import okhttp3.OkHttpClient;
@@ -54,6 +55,8 @@ public class ChatModelProber {
 
     // ---- 各厂商探活端点路径 / 专有鉴权头（通用头名走 Spring HttpHeaders）----
     private static final String OPENAI_CHAT_COMPLETIONS_PATH = "/chat/completions";
+    /** Responses 的 max_output_tokens 下限是 16。 */
+    private static final int RESPONSES_TEST_MAX_TOKENS = 16;
     private static final String DASHSCOPE_TEXT_GENERATION_PATH = "/api/v1/services/aigc/text-generation/generation";
     private static final String ANTHROPIC_MESSAGES_PATH = "/v1/messages";
     private static final String GEMINI_GENERATE_CONTENT_PATH_TEMPLATE = "/v1beta/models/%s:generateContent";
@@ -141,6 +144,8 @@ public class ChatModelProber {
                 return anthropicProbe(baseUrl, apiKey, modelName);
             case ModelProviders.GEMINI:
                 return geminiProbe(baseUrl, apiKey, modelName);
+            case ModelProviders.OPENAI_RESPONSES:
+                return openAiResponsesProbe(baseUrl, apiKey, modelName);
             default:
                 return openAiProbe(baseUrl, apiKey, modelName);
         }
@@ -153,6 +158,24 @@ public class ChatModelProber {
             "messages", List.of(Map.of("role", "user", "content", TEST_PROMPT)),
             "max_tokens", TEST_MAX_TOKENS));
         return baseRequest(appendPath(baseUrl, OPENAI_CHAT_COMPLETIONS_PATH), body)
+            .header(HttpHeaders.AUTHORIZATION, HttpAuthConstants.BEARER_PREFIX + apiKey)
+            .build();
+    }
+
+    /**
+     * OpenAI Responses：POST {base}/responses，Bearer 鉴权，成功响应含 output 数组。
+     *
+     * <p>{@code max_output_tokens} 下限是 16（再小上游会 400），所以不与 Chat 探活共用 8。
+     * 推理模型可能把这点额度全花在推理上，返回 {@code status=incomplete}，但 HTTP 仍是 200 且带 output，
+     * 连通性只关心端点、密钥、模型名是否可用，这种情况算通过。</p>
+     */
+    private Request openAiResponsesProbe(String baseUrl, String apiKey, String modelName) throws Exception {
+        String body = mapper.writeValueAsString(Map.of(
+            "model", modelName,
+            "input", TEST_PROMPT,
+            "store", false,
+            "max_output_tokens", RESPONSES_TEST_MAX_TOKENS));
+        return baseRequest(appendPath(baseUrl, OpenAIResponsesChatModel.RESPONSES_PATH), body)
             .header(HttpHeaders.AUTHORIZATION, HttpAuthConstants.BEARER_PREFIX + apiKey)
             .build();
     }
@@ -217,6 +240,9 @@ public class ChatModelProber {
                 case ModelProviders.GEMINI:
                     // 原生响应体形如 {"candidates":[...]}
                     return node.has("candidates") && node.get("candidates").isArray();
+                case ModelProviders.OPENAI_RESPONSES:
+                    // Responses 响应体形如 {"object":"response","output":[...]}
+                    return node.has("output") && node.get("output").isArray();
                 default:
                     return node.has("choices") && node.get("choices").isArray();
             }
