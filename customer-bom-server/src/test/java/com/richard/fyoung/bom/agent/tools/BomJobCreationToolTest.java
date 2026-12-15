@@ -7,6 +7,7 @@ import com.richard.fyoung.bom.domain.entity.BomFileDO;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.mapper.BomFileMapper;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
+import com.richard.fyoung.customerwork.safety.tenant.TenantContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -79,6 +80,37 @@ class BomJobCreationToolTest {
         assertThat(json.get("success").asBoolean()).isFalse();
         assertThat(json.get("error").asText()).contains("所属部门不合法");
         verify(jobMapper, never()).insert(any(BomJobDO.class));
+    }
+
+    @Test
+    void jobTenantIdComesFromParamWhenNoContext() {
+        assertThat(insertedJob("t1").getTenantId()).isEqualTo("t1");
+    }
+
+    @Test
+    void jobTenantIdPrefersTenantContextOverParam() {
+        BomJobDO job = TenantContext.callWith("ctx-tenant", () -> insertedJob("t1"));
+        assertThat(job.getTenantId()).isEqualTo("ctx-tenant");
+    }
+
+    @Test
+    void blankOrMissingTenantParamFallsBackToContextThenDefault() {
+        assertThat(TenantContext.callWith("ctx-tenant", () -> insertedJob("")).getTenantId())
+            .isEqualTo("ctx-tenant");
+        assertThat(insertedJob("  ").getTenantId()).isEqualTo(TenantContext.DEFAULT);
+        assertThat(insertedJob(null).getTenantId()).isEqualTo(TenantContext.DEFAULT);
+    }
+
+    private BomJobDO insertedJob(String tenantId) {
+        Mockito.clearInvocations(jobMapper);
+        BomFileDO file = new BomFileDO();
+        file.setId(7L);
+        when(fileMapper.selectOne(any())).thenReturn(file);
+        tool.createBomJob("f-1", "500803", null, "OEM", "2", null, null,
+            "CA", "1", "true", "true", "false", "sess", tenantId, "u1");
+        ArgumentCaptor<BomJobDO> captor = ArgumentCaptor.forClass(BomJobDO.class);
+        verify(jobMapper).insert(captor.capture());
+        return captor.getValue();
     }
 
     private String call(String fileUuid, String customerCode, String projectNo, String dept, String status) {

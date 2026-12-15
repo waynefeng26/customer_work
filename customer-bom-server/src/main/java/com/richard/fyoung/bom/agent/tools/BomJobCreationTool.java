@@ -10,6 +10,7 @@ import com.richard.fyoung.bom.domain.entity.BomFileDO;
 import com.richard.fyoung.bom.domain.entity.BomJobDO;
 import com.richard.fyoung.bom.mapper.BomFileMapper;
 import com.richard.fyoung.bom.mapper.BomJobMapper;
+import com.richard.fyoung.customerwork.safety.tenant.TenantContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 import lombok.RequiredArgsConstructor;
@@ -103,7 +104,7 @@ public class BomJobCreationTool {
             String jobUuid = UUID.randomUUID().toString();
             BomJobDO job = new BomJobDO();
             job.setJobUuid(jobUuid);
-            job.setTenantId(tenantId != null ? tenantId : "default");
+            job.setTenantId(resolveTenantId(tenantId));
             job.setOwnerId(ownerId != null ? ownerId : "system");
             job.setOwnerDept(options.getDept());
             job.setSessionId(sessionId);
@@ -141,6 +142,24 @@ public class BomJobCreationTool {
             log.error("createBomJob failed", e);
             return errorResult("创建任务失败: " + e.getMessage());
         }
+    }
+
+    /**
+     * 解析任务归属租户，保证落库的 {@code tenant_id} 永不为 null / 空串。
+     *
+     * <p>优先级：当前 {@link TenantContext}（MCP 入口 {@code wrapWithTenant} 已按注入的 tenantId 设置，
+     * 也是 SQL 租户拦截器实际使用的值，二者必须一致）→ 工具入参 tenantId → 系统保留租户 default。
+     * 只判 {@code != null} 不够：模型可能显式传 {@code ""}，会把空串写进租户列。</p>
+     */
+    private static String resolveTenantId(String tenantIdParam) {
+        String fromContext = TenantContext.get();
+        if (fromContext != null && !fromContext.isBlank()) {
+            return fromContext;
+        }
+        if (tenantIdParam != null && !tenantIdParam.isBlank()) {
+            return TenantContext.canonicalizeTenantId(tenantIdParam.trim());
+        }
+        return TenantContext.DEFAULT;
     }
 
     /**

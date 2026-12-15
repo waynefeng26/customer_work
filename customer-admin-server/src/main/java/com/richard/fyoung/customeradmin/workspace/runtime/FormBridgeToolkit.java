@@ -91,7 +91,8 @@ public class FormBridgeToolkit extends ManagedToolkit {
      * （{@code additionalProperties=false}），而 sessionId/ownerId 只在
      * {@code create_bom_job} 的 schema 中定义，注入到其他工具会被 MCP 参数校验拒绝。</p>
      *
-     * <p>只在参数 Map 中不存在 tenantId 时注入，不覆盖 LLM 已显式传递的值。</p>
+     * <p>tenantId 以鉴权入口冻结的 {@link AgentInvocationIdentity} 为唯一可信来源：
+     * 缺失、为空或与可信租户不一致时一律覆盖，不信任 LLM 传入的值。</p>
      */
     private static List<ToolUseBlock> injectSystemParams(List<ToolUseBlock> toolCalls,
                                                           RuntimeContext runtimeContext) {
@@ -99,7 +100,7 @@ public class FormBridgeToolkit extends ManagedToolkit {
             return toolCalls;
         }
         AgentInvocationIdentity identity = runtimeContext.get(AgentInvocationIdentity.class);
-        if (identity == null || identity.tenantId() == null) {
+        if (identity == null || identity.tenantId() == null || identity.tenantId().isBlank()) {
             return toolCalls;
         }
         String tenantId = identity.tenantId();
@@ -108,7 +109,13 @@ public class FormBridgeToolkit extends ManagedToolkit {
         boolean anyChanged = false;
         for (ToolUseBlock call : toolCalls) {
             Map<String, Object> input = call.getInput();
-            if (input == null || input.containsKey("tenantId")) {
+            if (input == null) {
+                enriched.add(call);
+                continue;
+            }
+            // 模型可能显式传 tenantId=""/null/他人租户；这里以可信主体为准覆盖，
+            // 只有值已经与可信租户一致时才跳过，避免空串被当成"已传"而落库为空租户。
+            if (tenantId.equals(input.get("tenantId"))) {
                 enriched.add(call);
                 continue;
             }
